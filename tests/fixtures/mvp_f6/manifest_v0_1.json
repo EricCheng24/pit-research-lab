@@ -1,7 +1,7 @@
 {
   "actual_execution_status": "NOT_RUN",
   "author": "Codex under MVP-P1-01 Owner authorization",
-  "byte_length": 5024,
+  "byte_length": 2729,
   "execution_provenance": "FIXTURE_ONLY",
   "file": "projection_v0_1.json",
   "fixture_family": "F6_FIXED_RESEARCH_AUTHORED_SCENARIOS",
@@ -13,5 +13,5 @@
   "purpose": "Pure closed-contract and conservative projection test examples",
   "research_execution_attestation": "NONE",
   "scope": "AUTHORED_SYNTHETIC_DISPLAY_SCENARIOS_ONLY",
-  "sha256": "eeea25a221d42dd7695d2dead52cd7fb07151c69b15c325e56ce3a33429529c8"
+  "sha256": "fef7a5bfef6f585710b05d781f010974ac20d9ca40d37e3206d7656cd91e9696"
 }

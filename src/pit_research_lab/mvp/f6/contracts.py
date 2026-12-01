@@ -1,8 +1,7 @@
-"""Closed, immutable representations of UNAUTHENTICATED F6 wire claims.
+"""Closed, immutable representations for the local F6 synthetic views.
 
-Validation proves shape and local consistency only. In particular, decoding a
-PASSED/AVAILABLE claim grants no verification or release capability. P1-03 must
-establish those facts independently before serving any result. No I/O occurs here.
+A decoded claim establishes its shape and local consistency. Verification and
+release claims still require independent evidence. This module performs no I/O.
 """
 
 import json
@@ -19,7 +18,6 @@ from uuid import UUID
 VERSION = "F6_FIXED_SYNTHETIC_F3_L1_RESEARCH_V0.1"
 CAPABILITY_ID = "fixed-synthetic-f3-l1-v0.1"
 CAPABILITY_DOMAIN = b"F6_FIXED_RESEARCH_CAPABILITY_V0.1\x00"
-SUBMISSION_DOMAIN = b"F6_FIXED_RESEARCH_SUBMISSION_V0.1\x00"
 NATIVE_VERSION = "F3_L1_RESEARCH_V0.1"
 NUMERIC_POLICY = "FRACTION_REDUCED_4096_DECIMAL50_FIXED12_HALF_EVEN_V1"
 QUESTION = "Does PIT monthly revenue growth predict subsequent synthetic returns?"
@@ -94,7 +92,6 @@ METRIC_NAMES = (
     "maximum_residual",
 )
 ADJACENT_METRIC = "adjacent_within_issuer_residual_product_mean"
-BASE_PATH = "/api/f6/fixed-research/v0.1/runs/"
 
 
 class Reason(StrEnum):
@@ -138,13 +135,9 @@ class Reason(StrEnum):
 
 class Kind(StrEnum):
     CAPABILITY = "CAPABILITY"
-    SUBMISSION_REQUEST = "SUBMISSION_REQUEST"
-    RUN_RECEIPT = "RUN_RECEIPT"
-    RUN_STATUS = "RUN_STATUS"
     VERIFIED_RESULT = "VERIFIED_RESULT"
     EVIDENCE_PROVENANCE = "EVIDENCE_PROVENANCE"
     BASIC_REPLAY_RESULT = "BASIC_REPLAY_RESULT"
-    ERROR = "ERROR"
 
 
 class ReferenceKind(StrEnum):
@@ -187,12 +180,6 @@ class VerificationState(StrEnum):
     PASSED = "PASSED_NATIVE_DIRECTORY_AND_APP_LINKS"
     FAILED = "FAILED"
     INVALIDATED = "INVALIDATED"
-
-
-class ReleaseState(StrEnum):
-    UNAVAILABLE = "UNAVAILABLE"
-    AVAILABLE = "AVAILABLE"
-    BLOCKED = "BLOCKED"
 
 
 class FactState(StrEnum):
@@ -563,19 +550,6 @@ def _verification(value: object) -> WireObject:
     return obj
 
 
-def _release(value: object) -> WireObject:
-    obj = record(value, "state reason verification")
-    state = _enum(obj["state"], tuple(ReleaseState))
-    _reason(obj["reason"])
-    verified = _verification(obj["verification"])
-    if state == ReleaseState.AVAILABLE:
-        require(verified["state"] == VerificationState.PASSED)
-        _literal(obj["reason"], Reason.NO_FAILURE.value)
-    else:
-        require(obj["reason"] != Reason.NO_FAILURE)
-    return obj
-
-
 def _source_ref(value: JSONValue) -> None:
     obj = record(value, "kind source_ref version_ref qualification_ref")
     _literal(obj["kind"], "AUTHORED_SYNTHETIC_DECLARATION")
@@ -664,255 +638,6 @@ def capability_revision(payload: object) -> str:
 def _capability(value: object) -> None:
     obj = _capability_fields(value)
     require(obj["capability_revision"] == capability_revision(obj), Reason.CAPABILITY_CHANGED)
-
-
-def _submission(value: object) -> None:
-    obj = record(
-        value, "schema_version kind capability_id capability_revision data_mode idempotency_key"
-    )
-    _literal(obj["schema_version"], VERSION)
-    _literal(obj["kind"], Kind.SUBMISSION_REQUEST.value)
-    _literal(obj["capability_id"], CAPABILITY_ID)
-    _literal(obj["data_mode"], "SYNTHETIC_GOLDEN")
-    sha256_text(obj["capability_revision"])
-    uuid4_text(obj["idempotency_key"])
-
-
-def submission_control_bytes(request: object) -> bytes:
-    obj = _json(request)
-    _submission(obj)
-    assert isinstance(obj, dict)
-    return SUBMISSION_DOMAIN + canonical_json(
-        {k: v for k, v in obj.items() if k != "idempotency_key"}
-    )
-
-
-def submission_fingerprint(request: object) -> str:
-    return sha256(submission_control_bytes(request)).hexdigest()
-
-
-def _run_relation(obj: WireObject) -> str:
-    app_id = uuid4_text(obj["app_run_id"])
-    kind = _enum(obj["run_kind"], ("EXPERIMENT", "FRESH_REPLAY"))
-    relation = _slot(obj["replay_of_app_run_id"], uuid4_text)
-    if kind == "EXPERIMENT":
-        require(relation == unavailable(Reason.NOT_A_REPLAY))
-    else:
-        require(relation["state"] == "PRESENT" and relation["value"] != app_id)
-    return app_id
-
-
-def _receipt(value: object) -> None:
-    obj = record(
-        value,
-        "app_run_id run_kind replay_of_app_run_id accepted_at idempotency_key "
-        "request_fingerprint capability_id capability_revision native_refs status_path",
-    )
-    app_id = _run_relation(obj)
-    timestamp(obj["accepted_at"])
-    uuid4_text(obj["idempotency_key"])
-    sha256_text(obj["request_fingerprint"])
-    _literal(obj["capability_id"], CAPABILITY_ID)
-    sha256_text(obj["capability_revision"])
-    _native_refs(obj["native_refs"])
-    _literal(obj["status_path"], BASE_PATH + app_id)
-
-
-def _progress(value: JSONValue) -> None:
-    obj = record(value, "stage finished_at elapsed_ns")
-    _enum(obj["stage"], STAGES)
-    timestamp(obj["finished_at"])
-    uint_text(obj["elapsed_ns"])
-
-
-def _status(value: object) -> None:
-    obj = record(
-        value,
-        "app_run_id run_kind replay_of_app_run_id catalog_revision phase "
-        "accepted_at updated_at started_at finished_at native_refs native_execution_status "
-        "completed_stages first_failure release result_path evidence_path",
-    )
-    app_id = _run_relation(obj)
-    uint_text(obj["catalog_revision"])
-    phase = _enum(
-        obj["phase"],
-        (
-            "INTENT_RECORDED",
-            "STARTING",
-            "NATIVE_RUNNING",
-            "VERIFYING",
-            "RECONCILING",
-            "COMPLETE",
-            "FAILED",
-            "BLOCKED",
-        ),
-    )
-    timestamp(obj["accepted_at"])
-    timestamp(obj["updated_at"])
-    _slot(obj["started_at"], timestamp)
-    _slot(obj["finished_at"], timestamp)
-    _native_refs(obj["native_refs"], complete=phase == "COMPLETE")
-    _slot(obj["native_execution_status"], lambda v: _enum(v, ("RUNNING", "SUCCEEDED", "FAILED")))
-    stages = _array(obj["completed_stages"], _progress)
-    names = [cast(WireObject, stage)["stage"] for stage in stages]
-    require(names == list(STAGES[: len(names)]))
-    _slot(obj["first_failure"], _failure)
-    release = _release(obj["release"])
-    for field, suffix in (("result_path", "/result"), ("evidence_path", "/evidence")):
-        slot = _slot(obj[field], text)
-        if release["state"] == "AVAILABLE":
-            require(slot == present(BASE_PATH + app_id + suffix))
-        else:
-            require(slot["state"] == "UNAVAILABLE")
-    if phase == "COMPLETE":
-        require(obj["native_execution_status"] == present("SUCCEEDED"))
-        require(obj["first_failure"] == unavailable(Reason.NO_FAILURE))
-        require(
-            _is_present(obj["started_at"])
-            and _is_present(obj["finished_at"])
-            and names == list(STAGES)
-        )
-        require(release["state"] in ("AVAILABLE", "BLOCKED"))
-        if release["state"] == "BLOCKED":
-            require(
-                cast(WireObject, release["verification"])["state"] == VerificationState.INVALIDATED
-            )
-    else:
-        require(release["state"] != "AVAILABLE")
-
-
-# These existing reasons describe policy/input admission without an execution
-# failure. Recovery/launch/verification problems are deliberately not in this set.
-_STATUS_POLICY_BLOCKS = (
-    Reason.NATIVE_WITHHELD,
-    Reason.SERVICE_NOT_READY,
-    Reason.STORAGE_BLOCKED,
-    Reason.RESOURCE_LIMIT,
-    Reason.SOURCE_REFERENCE_MISSING,
-    Reason.NATIVE_UNKNOWN_STATE,
-)
-_STATUS_OPERATION_FAILURES = (
-    Reason.LAUNCH_INTERRUPTED,
-    Reason.CHILD_NONZERO_EXIT,
-    Reason.CHILD_TIMEOUT,
-    Reason.SUPERVISOR_LOST,
-    Reason.EXECUTION_OUTCOME_UNKNOWN,
-    Reason.VERIFICATION_FAILED,
-    Reason.ARTIFACT_INTEGRITY_FAILED,
-    Reason.NATIVE_CONTRACT_INVALID,
-    Reason.RECOVERY_BLOCKED,
-    Reason.INTERNAL_ERROR,
-)
-
-
-def _status_without_launch(obj: WireObject, *, input_pins: bool = False) -> None:
-    """No issued native execution artifacts; reconciliation may know input pins."""
-    require(not _is_present(obj["started_at"]))
-    require(not _is_present(obj["native_execution_status"]) and not obj["completed_stages"])
-    refs = cast(WireObject, obj["native_refs"])
-    for field, value in refs.items():
-        if not input_pins or field not in ("protocol_ref", "dataset_digest"):
-            require(not _is_present(value))
-    verification = cast(WireObject, cast(WireObject, obj["release"])["verification"])
-    require(verification["state"] == VerificationState.NOT_CHECKED)
-
-
-def _status_times(obj: WireObject) -> None:
-    """Compare app wall timestamps only; never native decision/fit clocks."""
-    accepted = datetime.fromisoformat(text(obj["accepted_at"]))
-    updated = datetime.fromisoformat(text(obj["updated_at"]))
-    require(accepted <= updated)
-    lower = accepted
-    for field in ("started_at", "finished_at"):
-        slot = cast(WireObject, obj[field])
-        if slot["state"] == "PRESENT":
-            observed = datetime.fromisoformat(text(slot["value"]))
-            require(lower <= observed <= updated)
-            lower = observed
-    failure = cast(WireObject, obj["first_failure"])
-    if failure["state"] == "PRESENT":
-        body = cast(WireObject, failure["value"])
-        observed = datetime.fromisoformat(text(body["first_observed_at"]))
-        require(accepted <= observed <= updated)
-        require(body["code"] != Reason.NO_FAILURE)
-    else:
-        require(failure == unavailable(Reason.NO_FAILURE))
-
-
-def _status_lifecycle(envelope: WireObject) -> None:
-    """Mandatory envelope-context closure, not a process/verification authority."""
-    obj = cast(WireObject, envelope["payload"])
-    phase = text(obj["phase"])
-    execution = text(envelope["execution_status"])
-    provenance = text(envelope["execution_provenance"])
-    release = cast(WireObject, obj["release"])
-    verification = cast(WireObject, release["verification"])
-    actual = provenance == Provenance.ACTUAL_F3_CLI
-    first = _is_present(obj["first_failure"])
-    _status_times(obj)
-    if first:
-        failure = cast(WireObject, cast(WireObject, obj["first_failure"])["value"])
-        if failure["code"] in (Reason.CHILD_NONZERO_EXIT, Reason.CHILD_TIMEOUT):
-            require(actual)
-    if release["reason"] in (Reason.CHILD_NONZERO_EXIT, Reason.CHILD_TIMEOUT):
-        require(actual)
-
-    if provenance == Provenance.FIXTURE_ONLY:
-        require(execution == Execution.NOT_RUN)
-        require(phase in ("INTENT_RECORDED", "STARTING", "BLOCKED"))
-        _status_without_launch(obj)
-    else:
-        expected = {
-            "INTENT_RECORDED": Execution.PENDING,
-            "STARTING": Execution.PENDING,
-            "NATIVE_RUNNING": Execution.RUNNING,
-            "VERIFYING": Execution.RUNNING,
-            "COMPLETE": Execution.SUCCEEDED,
-            "FAILED": Execution.FAILED,
-            "BLOCKED": Execution.BLOCKED,
-            "RECONCILING": Execution.RUNNING if actual else Execution.PENDING,
-        }
-        require(execution == expected[phase])
-        if actual:
-            require(_is_present(obj["started_at"]))
-        else:
-            _status_without_launch(obj, input_pins=phase == "RECONCILING")
-
-    if phase in ("INTENT_RECORDED", "STARTING"):
-        require(not actual and not _is_present(obj["finished_at"]))
-    elif phase in ("NATIVE_RUNNING", "VERIFYING"):
-        require(actual and not _is_present(obj["finished_at"]))
-        if phase == "NATIVE_RUNNING":
-            require(verification["state"] == VerificationState.NOT_CHECKED)
-    elif phase == "RECONCILING":
-        if not actual:
-            require(not _is_present(obj["finished_at"]))
-    elif phase == "COMPLETE":
-        require(actual)
-        # _status validates full native refs/stages, timestamps and NO_FAILURE.
-    elif phase == "FAILED":
-        require(actual and first and _is_present(obj["finished_at"]))
-    else:
-        require(phase == "BLOCKED" and release["state"] == ReleaseState.BLOCKED)
-        if actual or release["reason"] not in _STATUS_POLICY_BLOCKS:
-            require(first)
-
-    if phase != "COMPLETE":
-        require(release["state"] != ReleaseState.AVAILABLE)
-        known_failure = (
-            obj["native_execution_status"] == present("FAILED")
-            or verification["state"] == VerificationState.FAILED
-            or release["reason"] in _STATUS_OPERATION_FAILURES
-        )
-        require(not known_failure or first)
-    if verification["state"] in (VerificationState.PASSED, VerificationState.INVALIDATED):
-        _native_refs(obj["native_refs"], complete=True)
-        require(obj["native_execution_status"] == present("SUCCEEDED"))
-        require(len(cast(list[JSONValue], obj["completed_stages"])) == len(STAGES))
-    if verification["state"] == VerificationState.INVALIDATED:
-        require(phase == "COMPLETE")
-    if release["state"] == ReleaseState.AVAILABLE:
-        require(actual and envelope["pit_status"] != Pit.WITHHELD)
 
 
 def _metrics(value: object) -> None:
@@ -1362,19 +1087,8 @@ def _replay(value: object) -> None:
     )
 
 
-def _error(value: object) -> None:
-    obj = record(value, "schema_version kind code request_id app_run_id")
-    _literal(obj["schema_version"], VERSION)
-    _literal(obj["kind"], Kind.ERROR.value)
-    _reason(obj["code"])
-    uuid4_text(obj["request_id"])
-    _slot(obj["app_run_id"], uuid4_text)
-
-
 PAYLOAD_VALIDATORS: dict[Kind, Callable[[object], None]] = {
     Kind.CAPABILITY: _capability,
-    Kind.RUN_RECEIPT: _receipt,
-    Kind.RUN_STATUS: _status,
     Kind.VERIFIED_RESULT: _result,
     Kind.EVIDENCE_PROVENANCE: _evidence,
     Kind.BASIC_REPLAY_RESULT: _replay,
@@ -1386,12 +1100,6 @@ def _validate_document(value: JSONValue, expected: Kind) -> None:
     obj = cast(WireObject, value)
     require(obj.get("schema_version") == VERSION, Reason.UNSUPPORTED_SCHEMA)
     _literal(obj.get("kind"), expected.value)
-    if expected == Kind.SUBMISSION_REQUEST:
-        _submission(obj)
-        return
-    if expected == Kind.ERROR:
-        _error(obj)
-        return
     record(
         obj,
         "schema_version kind non_if03 data_mode pit_status execution_status evidence_class "
@@ -1415,8 +1123,6 @@ def _validate_document(value: JSONValue, expected: Kind) -> None:
     payload = cast(WireObject, obj["payload"])
     if expected == Kind.CAPABILITY:
         require(execution == Execution.NOT_RUN and provenance != Provenance.ACTUAL_F3_CLI)
-    if expected == Kind.RUN_STATUS:
-        _status_lifecycle(obj)
     if expected in (Kind.VERIFIED_RESULT, Kind.EVIDENCE_PROVENANCE):
         require(execution == Execution.SUCCEEDED and provenance == Provenance.ACTUAL_F3_CLI)
         require(pit == Pit.UNRESOLVED, Reason.NATIVE_WITHHELD)
@@ -1471,21 +1177,6 @@ class CapabilityDescriptor(WireDocument):
     KIND = Kind.CAPABILITY
 
 
-class SubmissionRequest(WireDocument):
-    __slots__ = ()
-    KIND = Kind.SUBMISSION_REQUEST
-
-
-class ApplicationRunReceipt(WireDocument):
-    __slots__ = ()
-    KIND = Kind.RUN_RECEIPT
-
-
-class RunStatusResponse(WireDocument):
-    __slots__ = ()
-    KIND = Kind.RUN_STATUS
-
-
 class VerifiedResultView(WireDocument):
     __slots__ = ()
     KIND = Kind.VERIFIED_RESULT
@@ -1501,22 +1192,13 @@ class BasicReplayResult(WireDocument):
     KIND = Kind.BASIC_REPLAY_RESULT
 
 
-class ErrorResponse(WireDocument):
-    __slots__ = ()
-    KIND = Kind.ERROR
-
-
 DOCUMENT_TYPES: dict[Kind, type[WireDocument]] = {
     cls.KIND: cls
     for cls in (
         CapabilityDescriptor,
-        SubmissionRequest,
-        ApplicationRunReceipt,
-        RunStatusResponse,
         VerifiedResultView,
         EvidenceProvenanceView,
         BasicReplayResult,
-        ErrorResponse,
     )
 }
 
@@ -1527,58 +1209,6 @@ def parse_document(raw: bytes) -> WireDocument:
     assert isinstance(obj, dict)
     kind = _enum(obj.get("kind"), tuple(Kind))
     return DOCUMENT_TYPES[Kind(kind)](raw)
-
-
-def validate_submission_selection(
-    request: SubmissionRequest, capability: CapabilityDescriptor
-) -> None:
-    """Pure current-selection check; does not accept/persist/execute a job."""
-    submitted = request.to_wire()
-    selected = cast(WireObject, capability.to_wire()["payload"])
-    require(
-        submitted["capability_revision"] == selected["capability_revision"],
-        Reason.CAPABILITY_CHANGED,
-    )
-    require(selected["readiness"] == "EXECUTABLE", Reason.SERVICE_NOT_READY)
-    require(selected["submission_gate"] == "OPEN", Reason.JOB_BUSY)
-
-
-def validate_status_continuity(previous: RunStatusResponse, current: RunStatusResponse) -> None:
-    """Pure comparison of already closed claims; no catalog or transition engine.
-
-    One snapshot cannot detect erasure of a previously known first cause. A later
-    catalog must retain the prior record and apply this check when updating it.
-    """
-    before = previous.to_wire()
-    after = current.to_wire()
-    old = cast(WireObject, before["payload"])
-    new = cast(WireObject, after["payload"])
-    require(old["app_run_id"] == new["app_run_id"])
-    require(
-        old["run_kind"] == new["run_kind"]
-        and old["replay_of_app_run_id"] == new["replay_of_app_run_id"]
-    )
-    if _is_present(old["first_failure"]):
-        require(old["first_failure"] == new["first_failure"])
-    if before["execution_provenance"] == Provenance.ACTUAL_F3_CLI:
-        require(after["execution_provenance"] == Provenance.ACTUAL_F3_CLI)
-        require(old["started_at"] == new["started_at"])
-    if old["phase"] == "COMPLETE":
-        require(new["phase"] == "COMPLETE")
-        for field in ("native_refs", "completed_stages", "native_execution_status", "finished_at"):
-            require(old[field] == new[field])
-    if new["phase"] == "RECONCILING":
-        if _is_present(old["native_execution_status"]):
-            require(_is_present(new["native_execution_status"]))
-        old_refs = cast(WireObject, old["native_refs"])
-        new_refs = cast(WireObject, new["native_refs"])
-        for field, value in old_refs.items():
-            if _is_present(value):
-                require(value == new_refs[field])
-        stages = cast(list[JSONValue], old["completed_stages"])
-        require(cast(list[JSONValue], new["completed_stages"])[: len(stages)] == stages)
-        if _is_present(old["finished_at"]):
-            require(old["finished_at"] == new["finished_at"])
 
 
 @dataclass(frozen=True, slots=True)

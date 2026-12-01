@@ -93,7 +93,7 @@ UNITS = {
 }
 F4_UNITS = tuple(UNITS)[1:]
 F4_NODE = "tests/integration/database/test_f4_d1_foundation.py::test_f4_d1_foundation"
-NODE_COUNT = 84
+NODE_COUNT = 8
 HEX40 = re.compile(r"[0-9a-f]{40}")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")

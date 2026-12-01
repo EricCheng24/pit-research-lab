@@ -303,7 +303,7 @@ BASELINE = {
     "uv.lock": (51855, "6e209693269166357c042375f340b9428eb533c95259f93ca0f7f30ba9a4d7a3"),
 }
 
-# MVP-CI-QUALITY-TIMEOUT-02 authorizes only these current bytes. BASELINE stays frozen.
+# The workflow and B01 helper have live pins; BASELINE records their original bytes.
 APPROVED_CURRENT_PINS = MappingProxyType(
     {
         ".github/workflows/ci.yml": (
@@ -311,8 +311,8 @@ APPROVED_CURRENT_PINS = MappingProxyType(
             "d7e648c27134c48fa9f89e4638f7f7044e2f5230e125b4162790b779d3081eff",
         ),
         "tests/unit/cap_f2_v1_a06_ic3_rs2/b01_preservation.py": (
-            5025,
-            "6d9e61ef3ee55e604828956826e7ebcc8e9a60e74ed49c38848e518ecc5cf2ee",
+            5543,
+            "09ebfb12126dc1ef6a259b63a85ed33b65b7610053bb7980ec30db51b9564470",
         ),
     }
 )

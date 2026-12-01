@@ -1,5 +1,9 @@
 # MVP-F2-WU05-REBASELINE-01 — Academic MVP Research-Critical Scope Acceptance v0.1
 
+> Historical design record. C03-A retired the standalone F6 backend, draft
+> resource issuance, and the IF03 candidate format. See the
+> [C03-A migration note](../../development/c03-a-retirement.md) for current entry points.
+
 **Project:** Academic PIT Research Lab — Sequential Decision and Agent Evaluation Environment  
 **Task:** `MVP-F2-WU05-REBASELINE-01`  
 **Decision date:** 2026-11-18 (Asia/Taipei)  

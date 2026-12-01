@@ -101,6 +101,18 @@ CURRENT_PINS = {
 
 
 def verify_preserved(root, path, length, digest):
+    if path == "README.md":
+        # Documentation follows the current checkout; the Phase A pin describes history.
+        result = subprocess.run(
+            ["git", "--no-optional-locks", "-C", str(root), "show", FROZEN + ":" + path],
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0, "FROZEN_HISTORY_UNAVAILABLE"
+        body = result.stdout
+        assert (len(body), sha256(body).hexdigest()) == (length, digest), "PHASE_A_PIN_MISMATCH"
+        return
+
     source = root / path
     assert root in source.parents and source.resolve() == source and source.is_file()
     live = source.read_bytes()

@@ -135,9 +135,12 @@ artifacts; native macOS ARM64 execution has not been tested.
 
 ## Architecture and milestones
 
-The [architecture overview](docs/architecture/overview.md) describes the future
-boundary between generic research infrastructure, finance/quantamental logic,
-and TWSE adapters. None of those layers is implemented yet.
+The [architecture overview](docs/architecture/overview.md) describes the
+boundary between generic research infrastructure, financial research, and TWSE
+adapters. The repository contains PIT qualification, synthetic research and
+policy evaluation, and an offline historical F5 viewer. See the
+[C03-A migration note](docs/development/c03-a-retirement.md) for the supported
+entry points and retired infrastructure.
 
 The CAP-F1-0, CAP-F1-1, and CAP-F1-2 requirements are maintained separately by the
 Technical Lead. The following milestones record accepted foundations and future scope:
