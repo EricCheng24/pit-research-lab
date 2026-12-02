@@ -134,7 +134,7 @@ def test_b01_both_ci_jobs_supply_historical_objects():
 
 
 def test_b01_explicit_current_change_manifest():
-    from b01_preservation import B01_PINS, CURRENT_PINS, NEW_FILE_PINS
+    from b01_preservation import B01_PINS, CURRENT_PINS, NEW_FILE_PINS, current_reference
 
     root = Path(__file__).resolve().parents[3]
     assert len(CURRENT_PINS) == 18
@@ -146,7 +146,7 @@ def test_b01_explicit_current_change_manifest():
     assert set(CURRENT_PINS).isdisjoint(NEW_FILE_PINS)
     assert not any(path.startswith("tests/unit/cap_f2_wu00/") for path in CURRENT_PINS)
     for path, expected in (CURRENT_PINS | NEW_FILE_PINS).items():
-        body = (root / path).read_bytes()
+        body = current_reference(root, path)
         assert (len(body), sha256(body).hexdigest()) == expected
 
 

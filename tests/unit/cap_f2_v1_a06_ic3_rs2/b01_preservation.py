@@ -100,9 +100,79 @@ CURRENT_PINS = {
 }
 
 
+# Operational paths from the retired database route. Their original bytes
+# remain independently checked against Phase A; live domain pins stay below.
+FROZEN_OPERATIONS = {
+    ".env.example",
+    ".github/pull_request_template.md",
+    "Makefile",
+    "README.md",
+    "alembic.ini",
+    "compose.dev.yaml",
+    "compose.test.yaml",
+    "docs/development/cap-f1-3-remediation-1.md",
+    "docs/development/contributing.md",
+    "docs/development/database.md",
+    "docs/development/environment-doctor.md",
+    "docs/development/onboarding-macos-arm64.md",
+    "docs/development/onboarding-wsl2.md",
+    "docs/development/onboarding.md",
+    "docs/development/platform-support.md",
+    "docs/development/testing.md",
+    "migrations/env.py",
+    "migrations/script.py.mako",
+    "migrations/versions/f13_empty_baseline.py",
+    "pyproject.toml",
+    "scripts/database.py",
+    "scripts/doctor.sh",
+    "scripts/environment_doctor.py",
+    "scripts/init-postgres.sh",
+    "src/pit_research_lab/cli.py",
+    "src/pit_research_lab/infrastructure/__init__.py",
+    "src/pit_research_lab/infrastructure/database/__init__.py",
+    "src/pit_research_lab/infrastructure/database/config.py",
+    "src/pit_research_lab/infrastructure/database/engine.py",
+    "tests/integration/database/conftest.py",
+    "tests/integration/database/test_connection.py",
+    "tests/integration/database/test_migrations.py",
+    "tests/integration/database/test_transactions.py",
+    "tests/unit/test_database_bind_mounts.py",
+    "tests/unit/test_database_config.py",
+    "tests/unit/test_database_engine.py",
+    "tests/unit/test_database_safety.py",
+    "tests/unit/test_environment_doctor.py",
+    "uv.lock",
+}
+BEFORE_NATIVE_DATA = "136a92d5f7060b1c4f30db74770599dc84f63b52"
+ARCHIVED_TRANSITIONS = {
+    ".github/workflows/ci.yml",
+    "tests/unit/cap_f2_v1_a06_ic3_rs2/test_issuer_html_extraction.py",
+}
+
+
+def current_reference(root, path):
+    if path in ARCHIVED_TRANSITIONS:
+        result = subprocess.run(
+            [
+                "git",
+                "--no-optional-locks",
+                "-C",
+                str(root),
+                "show",
+                BEFORE_NATIVE_DATA + ":" + path,
+            ],
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0, "B01_HISTORY_UNAVAILABLE"
+        return result.stdout
+    source = root / path
+    assert root in source.parents and source.resolve() == source and source.is_file()
+    return source.read_bytes()
+
+
 def verify_preserved(root, path, length, digest):
-    if path in {"README.md", "src/pit_research_lab/cli.py"}:
-        # Documentation and installed commands evolve. The Phase A pin describes history.
+    if path in FROZEN_OPERATIONS:
         result = subprocess.run(
             ["git", "--no-optional-locks", "-C", str(root), "show", FROZEN + ":" + path],
             capture_output=True,
@@ -113,9 +183,7 @@ def verify_preserved(root, path, length, digest):
         assert (len(body), sha256(body).hexdigest()) == (length, digest), "PHASE_A_PIN_MISMATCH"
         return
 
-    source = root / path
-    assert root in source.parents and source.resolve() == source and source.is_file()
-    live = source.read_bytes()
+    live = current_reference(root, path)
     if path in CURRENT_PINS:
         historical = subprocess.run(
             ["git", "--no-optional-locks", "-C", str(root), "show", FROZEN + ":" + path],

@@ -69,19 +69,9 @@ prove neither Windows edition/hardware nor a fresh F1-5B guide bootstrap.
 
 ## Lightweight 8 GB design path
 
-Start with the [Docker-free hub](onboarding.md), then attempt Test-only work only
-with separate operator approval and sufficient observed resources. Dev need not
-run. Avoid concurrent Dev/Test on constrained devices, and never overlap target
-lifecycle/integration operations. No heavy ML/frontend/data prerequisites exist.
-
-Keep the accepted image, Compose, target/port, pool, timeout and retention policies
-in the [DB manual](database.md). Existing settings include bounded connections,
-64 MB shared_buffers, max_connections 20, 128 MiB shared memory and bounded logs.
-These are settings, not total-host/container memory measurements or guarantees.
-**8 GB is a design target; actual memory/disk/swap/OOM sufficiency is NOT VERIFIED.**
-No universal free-disk/RAM minimum, performance promise or swap/VM/Desktop tuning
-is prescribed. If storage or memory pressure interrupts work, pause new actions,
-retain files/resources and seek scoped help; do not prune or weaken guards.
+Start with the [first checkout guide](onboarding.md), then use the
+[native data guide](c03-c-native-data.md) for explicit PostgreSQL setup.
+Earlier guarded-route results describe their original milestone only.
 
 ## Optional adoption and native records
 

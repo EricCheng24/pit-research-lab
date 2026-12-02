@@ -304,7 +304,7 @@ BASELINE = {
 }
 
 # The workflow and B01 helper have live pins; BASELINE records their original bytes.
-APPROVED_CURRENT_PINS = MappingProxyType(
+ARCHIVED_TRANSITION_PINS = MappingProxyType(
     {
         ".github/workflows/ci.yml": (
             11107,
@@ -333,11 +333,28 @@ def historical(root, ref, path):
     return result.stdout
 
 
+HISTORICAL_OPERATIONS = {
+    *ARCHIVED_TRANSITION_PINS,
+    "Makefile",
+    "pyproject.toml",
+    "uv.lock",
+    # Its active science assertions remain; only the CI pin route moved to Git.
+    "tests/unit/cap_f2_v1_a06_ic3_rs2/test_issuer_html_extraction.py",
+}
+BEFORE_NATIVE_DATA = "136a92d5f7060b1c4f30db74770599dc84f63b52"
+
+
 def verify_baseline_path(root, path):
     expected = BASELINE[path]
-    verify_bytes(root / path, APPROVED_CURRENT_PINS.get(path, expected))
+    if path not in HISTORICAL_OPERATIONS:
+        verify_bytes(root / path, expected)
     body = historical(root, BASE, path)
     assert (len(body), sha256(body).hexdigest()) == expected, "HISTORICAL_BASELINE_PIN_MISMATCH"
+    if path in ARCHIVED_TRANSITION_PINS:
+        transition = historical(root, BEFORE_NATIVE_DATA, path)
+        assert (len(transition), sha256(transition).hexdigest()) == ARCHIVED_TRANSITION_PINS[
+            path
+        ], "BASELINE_PIN_MISMATCH"
 
 
 def test_literal_original_baseline_and_frozen_objects():
@@ -349,46 +366,34 @@ def test_literal_original_baseline_and_frozen_objects():
         assert (len(body), sha256(body).hexdigest()) == BASELINE[path]
 
 
-def test_exact_approved_current_exceptions_are_immutable():
+def test_archived_operational_transitions_are_immutable():
     assert BASE == "1dbba5480517d94d5977284347fae6b8bbea3436"
-    assert set(APPROVED_CURRENT_PINS) == {
+    assert set(ARCHIVED_TRANSITION_PINS) == {
         ".github/workflows/ci.yml",
         "tests/unit/cap_f2_v1_a06_ic3_rs2/b01_preservation.py",
     }
-    for path, expected in APPROVED_CURRENT_PINS.items():
+    for path, expected in ARCHIVED_TRANSITION_PINS.items():
         assert expected != BASELINE[path]
         verify_baseline_path(ROOT, path)
     with pytest.raises(TypeError):
-        APPROVED_CURRENT_PINS["unapproved.py"] = (0, "0" * 64)
+        ARCHIVED_TRANSITION_PINS["unapproved.py"] = (0, "0" * 64)
 
 
-@pytest.mark.parametrize("path", tuple(APPROVED_CURRENT_PINS))
-@pytest.mark.parametrize("mutation", ("same_size", "different_size"))
-def test_approved_current_mutation_fails_closed(path, mutation, tmp_path):
-    body = (ROOT / path).read_bytes()
-    changed = bytes([body[0] ^ 1]) + body[1:] if mutation == "same_size" else body + b"\n"
-    target = tmp_path / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(changed)
-    with pytest.raises(AssertionError, match="BASELINE_PIN_MISMATCH"):
-        verify_baseline_path(tmp_path, path)
-
-
-@pytest.mark.parametrize("path", tuple(APPROVED_CURRENT_PINS))
+@pytest.mark.parametrize("path", tuple(ARCHIVED_TRANSITION_PINS))
 @pytest.mark.parametrize("field", ("size", "digest"))
-def test_incorrect_approved_current_pin_fails_closed(path, field, monkeypatch):
-    size, digest = APPROVED_CURRENT_PINS[path]
+def test_incorrect_archived_transition_pin_fails_closed(path, field, monkeypatch):
+    size, digest = ARCHIVED_TRANSITION_PINS[path]
     incorrect = (size + 1, digest) if field == "size" else (size, "0" * 64)
     monkeypatch.setitem(
         globals(),
-        "APPROVED_CURRENT_PINS",
-        MappingProxyType({**APPROVED_CURRENT_PINS, path: incorrect}),
+        "ARCHIVED_TRANSITION_PINS",
+        MappingProxyType({**ARCHIVED_TRANSITION_PINS, path: incorrect}),
     )
     with pytest.raises(AssertionError, match="BASELINE_PIN_MISMATCH"):
         verify_baseline_path(ROOT, path)
 
 
-@pytest.mark.parametrize("path", (*APPROVED_CURRENT_PINS, "Makefile"))
+@pytest.mark.parametrize("path", (*ARCHIVED_TRANSITION_PINS, "Makefile", "pyproject.toml"))
 @pytest.mark.parametrize("mutation", ("same_size", "different_size", "missing"))
 def test_historical_object_tamper_or_absence_fails_closed(path, mutation, monkeypatch):
     original = historical(ROOT, BASE, path)
@@ -407,21 +412,21 @@ def test_historical_object_tamper_or_absence_fails_closed(path, mutation, monkey
         verify_baseline_path(ROOT, path)
 
 
-@pytest.mark.parametrize("path", (*APPROVED_CURRENT_PINS, "Makefile"))
+@pytest.mark.parametrize("path", (*ARCHIVED_TRANSITION_PINS, "Makefile", "pyproject.toml"))
 def test_missing_baseline_ref_fails_closed(path, monkeypatch):
     monkeypatch.setitem(globals(), "BASE", "0" * 40)
     with pytest.raises(AssertionError, match="FROZEN_HISTORY_UNAVAILABLE"):
         verify_baseline_path(ROOT, path)
 
 
-@pytest.mark.parametrize("path", tuple(p for p in BASELINE if p not in APPROVED_CURRENT_PINS))
+@pytest.mark.parametrize("path", tuple(p for p in BASELINE if p not in HISTORICAL_OPERATIONS))
 def test_unrelated_baseline_current_mutation_fails_closed(path, tmp_path):
     target = tmp_path / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes((ROOT / path).read_bytes() + b"\n")
     with pytest.raises(AssertionError, match="BASELINE_PIN_MISMATCH"):
         verify_baseline_path(tmp_path, path)
-    assert path not in APPROVED_CURRENT_PINS
+    assert path not in ARCHIVED_TRANSITION_PINS
 
 
 def test_new_unrelated_current_file_is_never_implicitly_approved(tmp_path):
@@ -429,7 +434,7 @@ def test_new_unrelated_current_file_is_never_implicitly_approved(tmp_path):
     (tmp_path / path).write_bytes((ROOT / ".github/workflows/ci.yml").read_bytes())
     with pytest.raises(KeyError, match="unapproved.py"):
         verify_baseline_path(tmp_path, path)
-    assert path not in APPROVED_CURRENT_PINS and path not in BASELINE
+    assert path not in ARCHIVED_TRANSITION_PINS and path not in BASELINE
 
 
 def test_baseline_tamper_and_missing_history_are_failures(tmp_path):

@@ -12,8 +12,16 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command")
     synthetic = commands.add_parser("synthetic", help="run the synthetic research example")
     synthetic.add_argument("--output-dir", type=Path, required=True)
+    from pit_research_lab.data.cli import configure
+
+    data = commands.add_parser("data", help="parse and store unqualified reported snapshots")
+    configure(data)
     args = parser.parse_args()
     if args.command == "synthetic":
         from pit_research_lab.research.example import run_example
 
         run_example(args.output_dir)
+    elif args.command == "data":
+        from pit_research_lab.data.cli import main as data_main
+
+        data_main(args, data)

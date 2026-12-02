@@ -71,4 +71,4 @@ writer; the current checkout does not supply those pinned producer files.
 The checkout-based walk-forward export uses `PITLAB_WALK_FORWARD_*_V1`.
 The local comparison reports use a separate synthetic schema. Neither format
 is an input to the historical viewer or carries an original-producer
-attestation. The PostgreSQL route is unchanged.
+attestation. Current persistence usage is in the [native data guide](c03-c-native-data.md).

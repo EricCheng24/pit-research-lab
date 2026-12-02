@@ -1,0 +1,5 @@
+﻿出表日期,資料年月,公司代號,公司名稱,產業別,營業收入-當月營收,營業收入-上月營收,營業收入-去年當月營收,營業收入-上月比較增減(%),營業收入-去年同月增減(%),累計營業收入-當月累計營收,累計營業收入-去年累計營收,累計營業收入-前期比較增減(%),備註
+0881231,08812,000007,Fictional Revenue,Fictional Industry,-9,,-911,0.1234567890123456789,,0,,,"Fictional ""quoted"", line
+second"
+0881231,08812,000008,Fictional Revenue,Fictional Industry,0,,-911,0.1234567890123456789,,0,,,Fictional note
+0881231,08812,000009,Fictional Revenue,Fictional Industry,,,-911,0.1234567890123456789,,0,,,Fictional note

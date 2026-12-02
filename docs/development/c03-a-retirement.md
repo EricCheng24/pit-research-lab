@@ -32,7 +32,7 @@ The package remains `pit_research_lab` and the distribution remains
   Use the [offline historical F5 viewer](../mvp/v1.0/f6-historical-f5-view-v1.0.md)
   with its authorized private archive. Repository fixture tests exercise the
   viewer without that archive.
-- Keep using the [guarded PostgreSQL route](database.md) and the documented
+- Keep using the guarded PostgreSQL route documented at that checkpoint and the documented
   [test commands](testing.md). The hosted runner still requires the F4-D1 test
   and checks that every selected PostgreSQL test reports all phases.
 
