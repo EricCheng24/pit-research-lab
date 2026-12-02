@@ -7,16 +7,17 @@ from fractions import Fraction
 
 import pytest
 
-from pit_research_lab.mvp.f2 import research_panel as f2
-from pit_research_lab.mvp.f3_l1 import experiment as f3
-from pit_research_lab.mvp.f3_l1.contracts import Protocol
-from pit_research_lab.mvp.f5 import inputs
-from pit_research_lab.mvp.f5.contracts import CALENDAR_SHA, DecisionObservation, F5Error
+from pit_research_lab.environment.decisions import CALENDAR_SHA, DecisionObservation, F5Error
+from pit_research_lab.evaluation import policy_inputs as inputs
+from pit_research_lab.evaluation import walk_forward as f3
+from pit_research_lab.evaluation.walk_forward_contracts import Protocol
+from pit_research_lab.mvp.f5 import legacy_origin
+from pit_research_lab.research import panel as f2
 
 
 @pytest.fixture(scope="module")
 def kernel():
-    panel = f2.load_panel()
+    panel = f2.load_synthetic_panel()
     protocol = Protocol()
     bindings = [panel.observation(i, t).public() for t in range(96) for i in panel.issuers]
     training = f3.training_set(panel, f3.FOLDS[0], protocol)
@@ -51,17 +52,17 @@ def test_absent_origin_refuses_before_verifier_or_policy(tmp_path, monkeypatch):
     def forbidden(*args):
         pytest.fail("producer verifier must not run without established origin")
 
-    monkeypatch.setattr(inputs.f3_replay, "verify_directory", forbidden)
+    monkeypatch.setattr(legacy_origin.f3_replay, "verify_directory", forbidden)
     for directory, pin in ((None, None), (tmp_path, "0" * 64)):
         with pytest.raises(F5Error, match="BLOCKED_INPUT"):
-            inputs.import_f3(directory, pin, None)
+            legacy_origin.import_f3(directory, pin, None)
     # Self-consistent bytes/hash are not an independently established origin.
     (tmp_path / "evidence.json").write_text('{"self_attested":true}')
     from hashlib import sha256
 
     pin = sha256((tmp_path / "evidence.json").read_bytes()).hexdigest()
     with pytest.raises(F5Error, match="BLOCKED_INPUT"):
-        inputs.import_f3(tmp_path, pin, None)
+        legacy_origin.import_f3(tmp_path, pin, None)
 
 
 @pytest.mark.parametrize("field", ["issuer", "tick", "binding_id", "decision_time", "sample_id"])
@@ -185,15 +186,15 @@ def test_regular_input_symlink_refused(tmp_path):
     link = tmp_path / "link"
     link.symlink_to(p)
     with pytest.raises(F5Error, match="INPUT_SYMLINK"):
-        inputs.regular_bytes(link)
+        legacy_origin.regular_bytes(link)
 
 
 def test_mock_origin_record_is_not_producer_authority(tmp_path):
-    origin = inputs.ProducerOrigin(
+    origin = legacy_origin.ProducerOrigin(
         tmp_path, "0" * 64, "1" * 40, "3.12.13", "CPython", (), "MOCK_SELF_ATTESTED"
     )
     with pytest.raises(F5Error, match="PRODUCER_ORIGIN_NOT_ESTABLISHED"):
-        inputs.import_f3(tmp_path, "0" * 64, origin)
+        legacy_origin.import_f3(tmp_path, "0" * 64, origin)
 
 
 @pytest.mark.parametrize(
@@ -201,7 +202,7 @@ def test_mock_origin_record_is_not_producer_authority(tmp_path):
 )
 def test_trusted_witness_request_binding_cannot_be_self_issued(tmp_path, mutation):
     """Injected code is a UNIT-ONLY trust seam, never external execution proof."""
-    record = inputs.ProducerOrigin(
+    record = legacy_origin.ProducerOrigin(
         tmp_path, "0" * 64, "1" * 40, "3.12.13", "CPython", (), "UNIT_ONLY_NO_EXECUTION"
     )
 
@@ -223,7 +224,7 @@ def test_trusted_witness_request_binding_cannot_be_self_issued(tmp_path, mutatio
         record = replace(record, _grant=b"SELF_ISSUED_OR_SERIALIZED")
         reason = "ORIGIN_WITNESS_REUSED_GRANT"
     with pytest.raises(F5Error, match=reason):
-        inputs.establish_from_witness(tmp_path, "0" * 64, witness)
+        legacy_origin.establish_from_witness(tmp_path, "0" * 64, witness)
 
 
 def test_unit_witness_grant_does_not_pass_original_artifact_gate(tmp_path):
@@ -233,26 +234,26 @@ def test_unit_witness_grant_does_not_pass_original_artifact_gate(tmp_path):
 
     def unit_witness(directory, expected):
         calls.append((directory, expected))
-        return inputs.ProducerOrigin(
+        return legacy_origin.ProducerOrigin(
             directory, expected, "1" * 40, "3.12.13", "CPython", (), "UNIT_ONLY_NO_EXECUTION"
         )
 
-    granted = inputs.establish_from_witness(tmp_path, "0" * 64, unit_witness)
+    granted = legacy_origin.establish_from_witness(tmp_path, "0" * 64, unit_witness)
     assert calls == [(tmp_path, "0" * 64)] and granted._grant
     assert "_grant" not in granted.semantic()  # local grants never enter stable provenance
     with pytest.raises(F5Error, match="ARTIFACT_INVENTORY"):
-        inputs.require_origin(tmp_path, "0" * 64, granted)
+        legacy_origin.require_origin(tmp_path, "0" * 64, granted)
     with pytest.raises(F5Error, match="PRODUCER_ORIGIN"):
-        inputs.require_origin(tmp_path, "2" * 64, granted)
+        legacy_origin.require_origin(tmp_path, "2" * 64, granted)
 
 
 @pytest.mark.parametrize("mutation", ["closure", "runtime", "head"])
 def test_original_producer_closure_and_runtime_are_separate_unit_gate(
     monkeypatch, tmp_path, mutation
 ):
-    p = inputs.f3_replay.provenance()
+    p = legacy_origin.f3_replay.provenance()
     rows = copy.deepcopy(p["files"])
-    origin = inputs.ProducerOrigin(
+    origin = legacy_origin.ProducerOrigin(
         tmp_path,
         "0" * 64,
         "1" * 40,
@@ -269,7 +270,7 @@ def test_original_producer_closure_and_runtime_are_separate_unit_gate(
             "files": rows,
         }
     }
-    inputs.validate_provenance(value, origin)  # gate B alone cannot establish gate A
+    legacy_origin.validate_provenance(value, origin)  # gate B alone cannot establish gate A
     if mutation == "closure":
         rows[0]["sha256"] = "f" * 64
         origin = replace(
@@ -284,7 +285,7 @@ def test_original_producer_closure_and_runtime_are_separate_unit_gate(
         value["provenance"]["base_head"] = "2" * 40
         reason = "PRODUCER_PROVENANCE"
     with pytest.raises(F5Error, match=reason):
-        inputs.validate_provenance(value, origin)
+        legacy_origin.validate_provenance(value, origin)
 
 
 def test_wrong_historical_fit_clock_refused_before_prediction(kernel, monkeypatch):

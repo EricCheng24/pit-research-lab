@@ -5,8 +5,8 @@ from datetime import timedelta
 
 import pytest
 
-from pit_research_lab.mvp.f2 import research_panel as f2
-from pit_research_lab.mvp.f3_l1 import experiment as e
+from pit_research_lab.evaluation import walk_forward as e
+from pit_research_lab.research import panel as f2
 
 
 def variant():
@@ -20,7 +20,7 @@ def row_for(body, issuer="SYN-L1-2", month="2024-04"):
 def test_P01_N01_before_at_after_and_revision_isolation():
     body = variant()
     rows = row_for(body)
-    code = f2.observe_asof_code(f2.ROOT)
+    code = f2.implementation_observation()
     # Independent fixture facts: correction arrives exactly at May 17 cutoff.
     old_amount = rows[0]["amount"]
     before = f2._select(rows, "2024-05-17T18:00:00+08:00", f2.SOURCE_SHA256, code)
@@ -190,7 +190,7 @@ def test_N06_source_pins_and_closed_time_numeric(monkeypatch):
     entered = []
     monkeypatch.setattr(f2, "ResearchPanel", lambda *_a, **_k: entered.append(True))
     with pytest.raises(f2.PanelError, match="SOURCE_PIN_MISMATCH"):
-        f2.load_panel()
+        f2.load_synthetic_panel()
     assert not entered
     for bad in (b'{"a":1,"a":2}', b'{"a":NaN}', b'{"a":0.5}'):
         with pytest.raises(f2.PanelError):

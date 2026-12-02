@@ -1,5 +1,7 @@
 # C03-A infrastructure retirement
 
+This note records the C03-A checkpoint. See the [current research API](c03-b-research-api.md) for direct Python calls and CLI usage.
+
 The package remains `pit_research_lab` and the distribution remains
 `pit-research-lab`. The `pitlab` command shows package help and version.
 
@@ -16,7 +18,7 @@ The package remains `pit_research_lab` and the distribution remains
   `008152b512149c5eccb7e0e352201e25addf4f11`. External imports of these
   modules and transport records need to be removed or migrated.
 
-## Retained entry points
+## Entry points at the C03-A checkpoint
 
 - Synthetic PIT selection and projection remain in `pit_research_lab.domain`
   and the active F2 adapters. Existing source, representation and observation

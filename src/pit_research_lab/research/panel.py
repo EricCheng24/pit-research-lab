@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from pit_research_lab.domain import contracts as d
-from pit_research_lab.domain.asof_slice import AsOfRequest, evaluate_asof, observe_asof_code
+from pit_research_lab.domain.asof_slice import AsOfRequest, evaluate_asof
 from pit_research_lab.domain.pit_slice import CodeObservation, evaluate_slice
 from pit_research_lab.domain.selection import (
     REQUIRED_CHECKS,
@@ -30,10 +30,12 @@ from pit_research_lab.domain.selection import (
     relation_proposition,
 )
 from pit_research_lab.mvp.research_vslice.contracts import research_bytes
+from pit_research_lab.pit.evaluation import implementation_observation
 
-ROOT = Path(__file__).absolute().parents[4]
-FIXTURE = "tests/fixtures/mvp_f3_l1/revenue_growth_panel_v0_1.json"
-MANIFEST = "tests/fixtures/mvp_f3_l1/manifest_v0_1.json"
+ROOT = Path(__file__).absolute().parents[3]
+DATA_ROOT = Path(__file__).absolute().with_name("data")
+FIXTURE = "src/pit_research_lab/research/data/revenue_growth_panel_v0_1.json"
+MANIFEST = "src/pit_research_lab/research/data/manifest_v0_1.json"
 SOURCE_SHA256 = "8c2b03e3875e2029a3d9e0534588b76a5e470e944cea746fdd1fb7aba917927d"
 MANIFEST_SHA256 = "7b0cb1bec7b4d42ea55670eeb9d8ee4b744e7c39368cadd7e0eb1298deeb3219"
 SCHEMA = "F2_L1_AUTHORED_PANEL_V1"
@@ -696,10 +698,18 @@ class ResearchPanel:
         self.__revenues: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for row in body["revenues"]:
             self.__revenues.setdefault((row["issuer"], row["month"]), []).append(row)
-        self.__code = observe_asof_code(ROOT)
+        self.__code = implementation_observation()
         self.__observations: dict[tuple[str, int], PanelObservation] = {}
         self.__qualifications: dict[str, dict[str, Any]] = {}
         self.native_invocations = 0
+
+    def select_revenue(self, issuer: str, month: str, cutoff: str) -> RevenueFact:
+        """Select this exact synthetic issuer/month claim as of the supplied cutoff."""
+        instant(cutoff)
+        rows = self.__revenues.get((issuer, month))
+        require(rows is not None, "UNKNOWN_REVENUE_SUBJECT")
+        assert rows is not None
+        return _select(rows, cutoff, self.dataset_digest, self.__code)
 
     def observation(self, issuer: str, tick: int) -> PanelObservation:
         require(
@@ -883,12 +893,12 @@ class ResearchPanel:
         return decode(research_bytes(self.__qualifications))  # type: ignore[no-any-return]
 
 
-def load_panel() -> ResearchPanel:
+def synthetic_source() -> dict[str, Any]:
     for name in (FIXTURE, MANIFEST):
-        path = ROOT / name
+        path = DATA_ROOT / Path(name).name
         require(not any(p.is_symlink() for p in (path, *path.parents)), "SOURCE_SYMLINK")
-    raw = (ROOT / FIXTURE).read_bytes()
-    manifest_raw = (ROOT / MANIFEST).read_bytes()
+    raw = (DATA_ROOT / Path(FIXTURE).name).read_bytes()
+    manifest_raw = (DATA_ROOT / Path(MANIFEST).name).read_bytes()
     require(sha256(manifest_raw).hexdigest() == MANIFEST_SHA256, "MANIFEST_PIN_MISMATCH")
     manifest = decode(manifest_raw)
     closed(
@@ -906,4 +916,9 @@ def load_panel() -> ResearchPanel:
         and manifest["qualification"] == "NOT_IMPLIED_BY_MANIFEST",
         "SOURCE_PIN_MISMATCH",
     )
-    return ResearchPanel(decode(raw), _key=_LOADER)
+    return decode(raw)  # type: ignore[no-any-return]
+
+
+def load_synthetic_panel() -> ResearchPanel:
+    """Load the packaged synthetic source with its original content checks."""
+    return ResearchPanel(synthetic_source(), _key=_LOADER)

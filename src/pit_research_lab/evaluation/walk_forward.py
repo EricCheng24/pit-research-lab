@@ -8,17 +8,19 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any
 
-from pit_research_lab.mvp.f2.research_panel import (
+from pit_research_lab.mvp.research_vslice.contracts import research_bytes
+from pit_research_lab.research.panel import (
     PanelObservation,
     ResearchPanel,
+    closed,
+    decode,
     digest,
     instant,
     require,
     verify_observation,
 )
-from pit_research_lab.mvp.research_vslice.contracts import research_bytes
 
-from .contracts import FOLDS, Fold, Protocol, decimal_text, fraction_wire
+from .walk_forward_contracts import FOLDS, Fold, Protocol, decimal_text, fraction_wire
 
 _KEY = secrets.token_bytes(32)
 
@@ -604,3 +606,46 @@ def execute_experiment(
             "interpretation": "NO_H0_REJECTION_OR_POPULATION_INFERENCE",
         },
     }
+
+
+@dataclass(frozen=True, slots=True)
+class WalkForwardResult:
+    """Detached synthetic research content. This object is not proof of origin."""
+
+    dataset_digest: str
+    protocol: Protocol
+    content_id: str
+    _content: bytes
+
+    def payload(self) -> dict[str, Any]:
+        content = decode(self._content)
+        closed(
+            content,
+            "bindings qualification_receipts source_summary states predictions training "
+            "targets folds aggregate dependence",
+        )
+        require(
+            digest(content) == self.content_id and research_bytes(content) == self._content,
+            "RESEARCH_CONTENT_ID",
+        )
+        return content  # type: ignore[no-any-return]
+
+    @property
+    def folds(self) -> tuple[dict[str, Any], ...]:
+        return tuple(self.payload()["folds"])
+
+    @property
+    def aggregate(self) -> dict[str, Any]:
+        return dict(self.payload()["aggregate"])
+
+
+def run_walk_forward(panel: ResearchPanel, protocol: Protocol | None = None) -> WalkForwardResult:
+    """Run the fixed synthetic folds with train/forecast/score phase separation."""
+    selected = Protocol() if protocol is None else protocol
+    require(type(panel) is ResearchPanel and type(selected) is Protocol, "RESEARCH_CONTEXT_TYPE")
+    result = execute_experiment(panel, selected, _ignore_progress)
+    return WalkForwardResult(panel.dataset_digest, selected, digest(result), research_bytes(result))
+
+
+def _ignore_progress(_stage: str) -> None:
+    pass

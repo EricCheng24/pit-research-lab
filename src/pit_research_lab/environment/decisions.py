@@ -8,11 +8,11 @@ from fractions import Fraction
 from hashlib import sha256
 from typing import Any
 
-from pit_research_lab.mvp.f2.research_panel import PanelError, instant
-from pit_research_lab.mvp.f3_l1.contracts import fraction_wire
+from pit_research_lab.evaluation.walk_forward_contracts import fraction_wire
 from pit_research_lab.mvp.research_vslice.contracts import research_bytes
+from pit_research_lab.research.panel import PanelError, instant
 
-from . import VERSION
+VERSION = "F5_WEEKLY_SYNTHETIC_V1"
 
 ISSUERS = tuple(f"SYN-L1-{i}" for i in range(1, 6))
 POLICIES = ("QUALIFIED_EW_CAP50_V1", "GROWTH_POSITIVE_EW_CAP50_V1", "F3_OOS_POSITIVE_EW_CAP50_V1")

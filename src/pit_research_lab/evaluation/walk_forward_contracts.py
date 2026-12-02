@@ -6,8 +6,8 @@ from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
 from fractions import Fraction
 from typing import Any
 
-from pit_research_lab.mvp.f2.research_panel import PanelError, closed, digest, require
 from pit_research_lab.mvp.research_vslice.contracts import research_bytes
+from pit_research_lab.research.panel import PanelError, closed, digest, require
 
 VERSION = "F3_L1_RESEARCH_V0.1"
 NUMERIC = "FRACTION_REDUCED_4096_DECIMAL50_FIXED12_HALF_EVEN_V1"
@@ -163,5 +163,5 @@ def wire_bytes(kind: str, payload: dict[str, Any]) -> bytes:
         "UNSUPPORTED_SCHEMA",
     )
     return research_bytes(
-        {"schema": "F3_L1_RESEARCH_" + kind + "_V0.1", "non_if03": True, "payload": payload}
+        {"schema": "PITLAB_WALK_FORWARD_" + kind + "_V1", "non_if03": True, "payload": payload}
     )

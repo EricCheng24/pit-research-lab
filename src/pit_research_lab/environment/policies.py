@@ -2,7 +2,7 @@
 
 from fractions import Fraction
 
-from .contracts import POLICIES, DecisionObservation, TargetAction, require
+from .decisions import POLICIES, DecisionObservation, TargetAction, require
 
 
 def choose(obs: DecisionObservation, policy: str) -> TargetAction:

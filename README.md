@@ -138,9 +138,11 @@ artifacts; native macOS ARM64 execution has not been tested.
 The [architecture overview](docs/architecture/overview.md) describes the
 boundary between generic research infrastructure, financial research, and TWSE
 adapters. The repository contains PIT qualification, synthetic research and
-policy evaluation, and an offline historical F5 viewer. See the
-[C03-A migration note](docs/development/c03-a-retirement.md) for the supported
-entry points and retired infrastructure.
+policy evaluation, and an offline historical F5 viewer. The
+[synthetic research guide](docs/development/c03-b-research-api.md) shows direct
+Python calls and the `pitlab synthetic` command. The
+[C03-A migration note](docs/development/c03-a-retirement.md) records the
+standalone infrastructure retirement.
 
 The CAP-F1-0, CAP-F1-1, and CAP-F1-2 requirements are maintained separately by the
 Technical Lead. The following milestones record accepted foundations and future scope:

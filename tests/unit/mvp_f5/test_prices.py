@@ -5,9 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from pit_research_lab.mvp.f2 import research_panel as f2
-from pit_research_lab.mvp.f5 import prices
-from pit_research_lab.mvp.f5.contracts import (
+from pit_research_lab.environment.decisions import (
     POLICIES,
     DecisionSlot,
     EngineFailureDisposition,
@@ -15,6 +13,8 @@ from pit_research_lab.mvp.f5.contracts import (
     digest,
     seal_slots,
 )
+from pit_research_lab.evaluation import prices
+from pit_research_lab.research import panel as f2
 
 
 def unit_barrier():
@@ -54,9 +54,7 @@ def barrier():
     return unit_barrier()
 
 
-def test_exact_13_compatibility_pins_and_real_price_receipt(barrier):
-    assert len(prices.COMPATIBILITY) == 13
-    prices.check_compatibility()
+def test_real_price_receipt(barrier):
     feed = prices.EvaluationPrices(barrier)
     mark = feed.read_mark("SYN-L1-1", "2025-02-17", "2025-02-17T13:30:01+08:00")
     assert mark.native_s1_state == "BOUND" and mark.native_s2_state == "SUPPORTED"
@@ -72,19 +70,18 @@ def test_exact_13_compatibility_pins_and_real_price_receipt(barrier):
     assert feed.native_invocations == feed.qualified_reads == 1
 
 
-def test_compatibility_drift_and_signature_refuse_without_source_write(monkeypatch):
-    original = prices.regular_bytes
-    monkeypatch.setattr(
-        prices,
-        "regular_bytes",
-        lambda p: b"drift" if p.name == "research_panel.py" else original(p),
-    )
-    with pytest.raises(F5Error, match="F2_COMPATIBILITY_PIN"):
-        prices.check_compatibility()
-    monkeypatch.setattr(prices, "regular_bytes", original)
-    monkeypatch.setattr(f2, "_notice", lambda wrong: None)
-    with pytest.raises(F5Error, match="F2_COMPATIBILITY_SIGNATURE"):
-        prices.check_compatibility()
+def test_packaged_source_drift_refuses_before_price_qualification(monkeypatch):
+    from pathlib import Path
+
+    original = Path.read_bytes
+
+    def changed(path):
+        raw = original(path)
+        return raw + b" " if path == f2.DATA_ROOT / Path(f2.FIXTURE).name else raw
+
+    monkeypatch.setattr(Path, "read_bytes", changed)
+    with pytest.raises(f2.PanelError, match="SOURCE_PIN_MISMATCH"):
+        prices.pinned_body()
 
 
 @pytest.mark.parametrize(

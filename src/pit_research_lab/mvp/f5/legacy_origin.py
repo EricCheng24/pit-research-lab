@@ -1,33 +1,20 @@
-"""Trusted F3 import and F2 projection. No producer execution or policy price API."""
+"""Historical F5 artifact admission and its original owner-witness contract."""
 
 import hmac
 import os
 import secrets
 import stat
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from pit_research_lab.mvp.f2 import research_panel as f2
-from pit_research_lab.mvp.f3_l1 import experiment as f3
-from pit_research_lab.mvp.f3_l1 import replay as f3_replay
-from pit_research_lab.mvp.f3_l1.contracts import FOLDS, LIMITATIONS, Protocol, fraction_read
+from pit_research_lab.environment.decisions import DecisionObservation, hex64, require
+from pit_research_lab.evaluation import research_replay as f3_replay
+from pit_research_lab.evaluation.policy_inputs import verify_semantics
 from pit_research_lab.mvp.research_vslice.contracts import research_bytes
-
-from .contracts import (
-    CALENDAR_SHA,
-    FIT_TIMES,
-    ISSUERS,
-    DecisionFact,
-    DecisionForecast,
-    DecisionObservation,
-    IssuerInput,
-    hex64,
-    require,
-)
+from pit_research_lab.research import panel as f2
 
 _ORIGIN_KEY = secrets.token_bytes(32)
 
@@ -209,166 +196,6 @@ def validate_provenance(spec: dict[str, Any], origin: ProducerOrigin) -> None:
         recorded == tuple((x["path"], x["sha256"], x["byte_length"]) for x in current),
         "PRODUCER_CODE_CLOSURE",
     )
-    for name, expected in F3_PINS.items():
-        require(
-            sha256((f2.ROOT / "src/pit_research_lab/mvp/f3_l1" / name).read_bytes()).hexdigest()
-            == expected,
-            "F3_CODE_PIN",
-        )
-
-
-def fact(value: f2.RevenueFact, cutoff: str) -> DecisionFact:
-    public = value.available_at is not None and f2.instant(value.available_at) < f2.instant(cutoff)
-    return DecisionFact(
-        value.month,
-        value.state,
-        value.amount,
-        value.unit,
-        value.basis,
-        value.source_ref if public else None,
-        value.version_ref if public else None,
-        value.publication if public else None,
-        value.available_at if public else None,
-        value.native_state,
-        value.reason,
-        value.qualification_ref,
-    )
-
-
-def project(
-    observation: f2.PanelObservation, row: dict[str, Any], state: dict[str, Any]
-) -> IssuerInput:
-    o = f2.verify_observation(observation)
-    require(
-        state["dataset_digest"] == o.dataset_digest
-        and state["protocol_ref"] == Protocol().identity,
-        "FORECAST_STATE_DATASET_PROTOCOL",
-    )
-    f2.closed(row, "sample_id issuer tick decision_time binding_id state value reason")
-    require(
-        (row["sample_id"], row["issuer"], row["tick"], row["decision_time"], row["binding_id"])
-        == (o.sample_id, o.issuer, o.tick, o.cutoff, o.binding_id),
-        "FORECAST_BINDING",
-    )
-    value = fraction_read(row["value"]) if row["value"] is not None else None
-    forecast = DecisionForecast(
-        o.sample_id,
-        o.issuer,
-        o.tick,
-        o.cutoff,
-        o.dataset_digest,
-        CALENDAR_SHA,
-        o.binding_id,
-        state["fold"],
-        state["fit_cutoff"],
-        state["protocol_ref"],
-        state["state_id"],
-        "OLS_INTERCEPT_ONE_REGRESSOR_V1",
-        20,
-        row["state"],
-        value,
-        row["reason"],
-    )
-    forecast.validate()
-    reason = next(
-        ("INFORMATION_" + x.state for x in (o.current, o.previous) if x.state != "KNOWN"), "NONE"
-    )
-    return IssuerInput(
-        o.issuer,
-        o.sample_id,
-        o.binding_id,
-        fact(o.current, o.cutoff),
-        fact(o.previous, o.cutoff),
-        f3.growth(o) if reason == "NONE" else None,
-        "KNOWN" if reason == "NONE" else "UNAVAILABLE",
-        reason,
-        forecast,
-        reason == "NONE",
-        reason,
-    )
-
-
-def verify_semantics(
-    values: dict[str, Any], panel: f2.ResearchPanel
-) -> tuple[DecisionObservation, ...]:
-    """Trusted kernel reconstruction; prior mature labels only, never OOS scoring."""
-    started = time.monotonic()
-    protocol = Protocol()
-    spec = values["spec"]
-    require(
-        spec["protocol"] == protocol.payload()
-        and spec["protocol_ref"] == protocol.identity
-        and spec["dataset_digest"] == panel.dataset_digest,
-        "F3_PROTOCOL_DATASET",
-    )
-    expected_bindings = [panel.observation(i, t).public() for t in range(96) for i in ISSUERS]
-    require(
-        values["bindings"]["observations"] == expected_bindings and len(expected_bindings) == 480,
-        "HISTORICAL_BINDING_GRID",
-    )
-    require(
-        values["bindings"]["qualification_receipts"] == panel.qualification_receipts(),
-        "QUALIFICATION_RECEIPTS",
-    )
-    require(
-        len(values["states"]["states"])
-        == len(values["predictions"]["batches"])
-        == len(values["folds"]["training"])
-        == 2,
-        "FOLD_GRID",
-    )
-    output, handoff = [], []
-    for index, fold in enumerate(FOLDS):
-        require(time.monotonic() - started <= 600, "VERIFICATION_BUDGET")
-        training = f3.training_set(panel, fold, protocol)
-        require(training.fit_cutoff == FIT_TIMES[index], "FIT_CUTOFF_MISMATCH")
-        require(
-            values["folds"]["training"][index]
-            == {"training_ref": f2.digest(training.payload()), **training.payload()},
-            "TRAINING_MEMBERSHIP_MISMATCH",
-        )
-        # Existing exact F3 kernel, no tuning/new framework or OOS-label capability.
-        state = f3.fit(training, protocol)
-        state_payload = {"state_id": state.state_id, **state.payload()}
-        require(values["states"]["states"][index] == state_payload, "FITTED_STATE_MISMATCH")
-        observations = tuple(
-            panel.observation(i, t) for t in range(fold.test_start, fold.test_end) for i in ISSUERS
-        )
-        batch = f3.predict(state, observations, protocol)
-        require(
-            values["predictions"]["batches"][index]
-            == {"prediction_id": batch.prediction_id, **batch.payload()},
-            "PREDICTION_SEMANTICS",
-        )
-        for tick in range(fold.test_start, fold.test_end):
-            rows = [r for r in batch.rows if r.tick == tick]
-            cells = tuple(
-                project(panel.observation(r.issuer, tick), r.payload(), state_payload) for r in rows
-            )
-            obs = DecisionObservation(
-                tick, panel.cutoffs[tick], CALENDAR_SHA, panel.dataset_digest, cells
-            )
-            obs.validate(production=True)
-            output.append(obs)
-        for row in batch.rows:
-            handoff.append(
-                {
-                    **row.payload(),
-                    "horizon": "20_SUBSEQUENT_SESSIONS",
-                    "meaning": "UNADJUSTED_SIMPLE_RETURN_FORECAST_NOT_ACTION",
-                    "method": "OLS_INTERCEPT_ONE_REGRESSOR_V1",
-                    "fold": fold.name,
-                    "fit_cutoff": training.fit_cutoff,
-                    "state_id": state.state_id,
-                    "dataset_digest": panel.dataset_digest,
-                    "protocol_ref": protocol.identity,
-                    "research_result_ref": values["result_ref"],
-                    "limitations": list(LIMITATIONS),
-                    "eligibility": "AUTHORED_SYNTHETIC_LOCAL_RELEASE_NO_APP_ADMISSION",
-                }
-            )
-    require(values["handoff"]["rows"] == handoff and len(handoff) == 240, "HANDOFF_SEMANTICS")
-    return tuple(output)
 
 
 def import_f3(
@@ -377,21 +204,16 @@ def import_f3(
     receipt = require_origin(directory, expected, origin)
     assert directory is not None
     # The independently established origin is checked BEFORE any link verifier.
-    from .prices import check_compatibility
-
-    check_compatibility()
     for name, pin in F3_PINS.items():
-        require(
-            sha256(regular_bytes(f2.ROOT / "src/pit_research_lab/mvp/f3_l1" / name)).hexdigest()
-            == pin,
-            "F3_CODE_PIN",
-        )
+        historical = f2.ROOT / "src/pit_research_lab/mvp/f3_l1" / name
+        require(historical.is_file(), "F3_CODE_PIN")
+        require(sha256(regular_bytes(historical)).hexdigest() == pin, "F3_CODE_PIN")
     # Gate B: original artifacts, attempt and producer closure; not origin issuance.
     f3_replay.verify_directory(directory)
     values: dict[str, Any] = {n: artifact(directory, n) for n in f3_replay.ARTIFACTS}
     validate_provenance(values["spec"], receipt)
     values["result_ref"] = sha256(regular_bytes(directory / "result.json")).hexdigest()
-    panel = f2.load_panel()
+    panel = f2.load_synthetic_panel()
     # Gate C: exact lawful historical training and OOS prediction reconstruction.
     observations = verify_semantics(values, panel)
     require_origin(directory, expected, origin)

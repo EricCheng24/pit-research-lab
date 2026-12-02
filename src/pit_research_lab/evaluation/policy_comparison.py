@@ -4,15 +4,12 @@ import copy
 import time
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import timedelta
 from fractions import Fraction
 from typing import Any
 
-from pit_research_lab.mvp.f2.research_panel import instant
-from pit_research_lab.mvp.f3_l1.contracts import fraction_read as f2_fraction
-
-from .accounting import Book, metrics, rebalance
-from .contracts import (
+from pit_research_lab.environment.decisions import (
     COMPLETE,
     DEGRADED,
     INCOMPLETE,
@@ -31,7 +28,12 @@ from .contracts import (
     verify_barrier,
     wire,
 )
-from .policies import choose
+from pit_research_lab.environment.policies import choose
+from pit_research_lab.evaluation.walk_forward_contracts import fraction_read as f2_fraction
+from pit_research_lab.research.panel import ResearchPanel, instant
+
+from .accounting import Book, metrics, rebalance
+from .walk_forward import WalkForwardResult
 
 
 class DecisionCursor:
@@ -381,3 +383,30 @@ def evaluate(
             "COOPERATIVE_API_NOT_HOSTILE_CODE_SANDBOX",
         ],
     }
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyComparison:
+    """Decision and ledger output from a locally reconstructed forecast handoff."""
+
+    observations: tuple[DecisionObservation, ...]
+    decisions: SealedDecisions
+    ledger: dict[str, Any]
+    provenance: str = "IN_MEMORY_FORECAST_SEMANTICS_VALIDATED"
+
+
+def compare_weekly_policies(result: WalkForwardResult, panel: ResearchPanel) -> PolicyComparison:
+    """Validate forecast eligibility, then close decisions before reading prices."""
+    from .policy_inputs import validate_research_result
+    from .prices import EvaluationPrices, pinned_body
+
+    observations = validate_research_result(result, panel)
+    body = pinned_body()
+    cutoffs = tuple(body["cutoffs"])
+    calendar = tuple(
+        (row["date"], row["close"]) for row in body["calendar"] if row["status"] == "SESSION"
+    )
+    sealed = prepare(observations, cutoffs)
+    return PolicyComparison(
+        observations, sealed, evaluate(sealed, calendar, cutoffs, EvaluationPrices)
+    )

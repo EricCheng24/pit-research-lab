@@ -3,9 +3,9 @@
 import argparse
 from pathlib import Path
 
-from pit_research_lab.mvp.f2.research_panel import PanelError
+from pit_research_lab.research.panel import PanelError
 
-from .replay import run_to_directory
+from .research_replay import run_to_directory
 
 
 def main() -> None:

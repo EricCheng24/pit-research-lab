@@ -4,9 +4,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any
 
-from pit_research_lab.mvp.f3_l1.contracts import decimal_text, fraction_wire
-
-from .contracts import require
+from pit_research_lab.environment.decisions import require
+from pit_research_lab.evaluation.walk_forward_contracts import decimal_text, fraction_wire
 
 
 @dataclass(frozen=True, slots=True)

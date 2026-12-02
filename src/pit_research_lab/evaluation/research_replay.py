@@ -2,6 +2,7 @@
 
 import platform
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -11,7 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from pit_research_lab.mvp.f2.research_panel import (
+from pit_research_lab.research.panel import (
     FIXTURE,
     MANIFEST,
     ROOT,
@@ -19,12 +20,12 @@ from pit_research_lab.mvp.f2.research_panel import (
     closed,
     decode,
     digest,
-    load_panel,
+    load_synthetic_panel,
     require,
 )
 
-from .contracts import LIMITATIONS, Protocol, fraction_read, wire_bytes
-from .experiment import execute_experiment
+from .walk_forward import execute_experiment
+from .walk_forward_contracts import LIMITATIONS, Protocol, fraction_read, wire_bytes
 
 ARTIFACTS = ("spec", "bindings", "folds", "states", "predictions", "targets", "result", "handoff")
 KINDS = {
@@ -55,7 +56,15 @@ def provenance() -> dict[str, Any]:
         "src/pit_research_lab/__init__.py",
         "src/pit_research_lab/mvp/__init__.py",
         "src/pit_research_lab/mvp/f2/__init__.py",
-        "src/pit_research_lab/mvp/f2/research_panel.py",
+        "src/pit_research_lab/research/panel.py",
+        "src/pit_research_lab/evaluation/__init__.py",
+        "src/pit_research_lab/evaluation/research_cli.py",
+        "src/pit_research_lab/evaluation/research_replay.py",
+        "src/pit_research_lab/evaluation/walk_forward.py",
+        "src/pit_research_lab/evaluation/walk_forward_contracts.py",
+        "src/pit_research_lab/research/__init__.py",
+        "src/pit_research_lab/pit/__init__.py",
+        "src/pit_research_lab/pit/evaluation.py",
         "src/pit_research_lab/mvp/research_vslice/__init__.py",
         "src/pit_research_lab/mvp/research_vslice/contracts.py",
         "pyproject.toml",
@@ -67,7 +76,6 @@ def provenance() -> dict[str, Any]:
     }
     for folder in (
         "src/pit_research_lab/domain",
-        "src/pit_research_lab/mvp/f3_l1",
         "tests/unit/mvp_f3_l1",
     ):
         paths.update(str(p.relative_to(ROOT)) for p in (ROOT / folder).glob("*.py"))
@@ -125,7 +133,7 @@ def run_to_directory(out: Path) -> dict[str, Any]:
     try:
         observed = provenance()
         protocol = Protocol()
-        panel = load_panel()
+        panel = load_synthetic_panel()
         spec = {
             "protocol": protocol.payload(),
             "protocol_ref": protocol.identity,
@@ -227,11 +235,26 @@ def run_to_directory(out: Path) -> dict[str, Any]:
     return attempt
 
 
+def _artifact_bytes(path: Path) -> bytes:
+    require(
+        path.is_absolute()
+        and ".." not in path.parts
+        and not any(item.is_symlink() for item in (path, *path.parents)),
+        "UNSAFE_ARTIFACT_PATH",
+    )
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_size <= 64 * 1024 * 1024, "ARTIFACT_FILE")
+    raw = path.read_bytes()
+    require(len(raw) == info.st_size, "ARTIFACT_SIZE_DRIFT")
+    return raw
+
+
 def _read(out: Path, name: str, kind: str) -> dict[str, Any]:
-    value = decode((out / (name + ".json")).read_bytes())
+    raw = _artifact_bytes(out / (name + ".json"))
+    value = decode(raw)
     closed(value, "schema non_if03 payload")
     require(
-        value["schema"] == "F3_L1_RESEARCH_" + kind + "_V0.1"
+        value["schema"] == "PITLAB_WALK_FORWARD_" + kind + "_V1"
         and value["non_if03"] is True
         and type(value["payload"]) is dict,
         "UNSUPPORTED_ARTIFACT_SCHEMA",
@@ -254,9 +277,7 @@ def _read(out: Path, name: str, kind: str) -> dict[str, Any]:
     }
     require(kind in fields, "UNSUPPORTED_ARTIFACT_SCHEMA")
     closed(payload, fields[kind])
-    require(
-        wire_bytes(kind, payload) == (out / (name + ".json")).read_bytes(), "NONCANONICAL_ARTIFACT"
-    )
+    require(wire_bytes(kind, payload) == raw, "NONCANONICAL_ARTIFACT")
     return payload
 
 
@@ -274,7 +295,7 @@ def verify_directory(out: Path) -> None:
     refs = {}
     for pin in evidence["artifacts"]:
         closed(pin, "file sha256 byte_length")
-        raw = (out / pin["file"]).read_bytes()
+        raw = _artifact_bytes(out / pin["file"])
         require(
             sha256(raw).hexdigest() == pin["sha256"] and len(raw) == pin["byte_length"],
             "ARTIFACT_PIN_MISMATCH",
@@ -376,6 +397,6 @@ def verify_directory(out: Path) -> None:
         and attempt["first_failure"] is None
         and attempt["experiment_ref"] == refs["spec"]
         and attempt["result_ref"] == refs["result"]
-        and attempt["evidence_ref"] == sha256((out / "evidence.json").read_bytes()).hexdigest(),
+        and attempt["evidence_ref"] == sha256(_artifact_bytes(out / "evidence.json")).hexdigest(),
         "ATTEMPT_REFERENCE_MISMATCH",
     )
