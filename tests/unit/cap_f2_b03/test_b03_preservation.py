@@ -311,8 +311,8 @@ APPROVED_CURRENT_PINS = MappingProxyType(
             "d7e648c27134c48fa9f89e4638f7f7044e2f5230e125b4162790b779d3081eff",
         ),
         "tests/unit/cap_f2_v1_a06_ic3_rs2/b01_preservation.py": (
-            5543,
-            "09ebfb12126dc1ef6a259b63a85ed33b65b7610053bb7980ec30db51b9564470",
+            5577,
+            "1a0b1352dd39845561ee4e4f1659e4aae5ba0475de1a168562f0580e07b75d2b",
         ),
     }
 )

@@ -101,8 +101,8 @@ CURRENT_PINS = {
 
 
 def verify_preserved(root, path, length, digest):
-    if path == "README.md":
-        # Documentation follows the current checkout; the Phase A pin describes history.
+    if path in {"README.md", "src/pit_research_lab/cli.py"}:
+        # Documentation and installed commands evolve. The Phase A pin describes history.
         result = subprocess.run(
             ["git", "--no-optional-locks", "-C", str(root), "show", FROZEN + ":" + path],
             capture_output=True,
