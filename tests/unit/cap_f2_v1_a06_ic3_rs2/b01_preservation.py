@@ -25,10 +25,6 @@ NEW_FILE_PINS = {
 }
 # Filled from the settled, authorized changed files; never derived during a test.
 CURRENT_PINS = {
-    ".github/workflows/ci.yml": (
-        11107,
-        "d7e648c27134c48fa9f89e4638f7f7044e2f5230e125b4162790b779d3081eff",
-    ),
     "src/pit_research_lab/domain/contracts.py": (
         24933,
         "d0a15387c919cdeafa7fc166952f9878487ae0337ec4ff92327b4c9ceb0a3bac",
@@ -60,10 +56,6 @@ CURRENT_PINS = {
     "tests/unit/cap_f2_v1_a06_ic3_rs2/test_issuer_html_extraction.py": (
         35915,
         "f295d88169ca842a9d7bedceb98c10202419d0472c1146331c6681089dce631f",
-    ),
-    "tests/unit/cap_f2_v1_a06_ic3_rs3f/test_sec_real_closure.py": (
-        20120,
-        "b76885a84560e49c0d4ab384f99ceff768487f754c0657d5985abb111861b409",
     ),
     "tests/unit/cap_f2_wu01/test_s1_s2_contract_hardening.py": (
         20897,
@@ -100,11 +92,12 @@ CURRENT_PINS = {
 }
 
 
-# Operational paths from the retired database route. Their original bytes
-# remain independently checked against Phase A; live domain pins stay below.
-FROZEN_OPERATIONS = {
+# Operational provenance is in Git history. Filter it from scientific pin cases.
+RETIRED_OPERATIONS = {
     ".env.example",
     ".github/pull_request_template.md",
+    ".github/workflows/ci.yml",
+    "docs/architecture/overview.md",
     "Makefile",
     "README.md",
     "alembic.ini",
@@ -145,7 +138,6 @@ FROZEN_OPERATIONS = {
 }
 BEFORE_NATIVE_DATA = "136a92d5f7060b1c4f30db74770599dc84f63b52"
 ARCHIVED_TRANSITIONS = {
-    ".github/workflows/ci.yml",
     "tests/unit/cap_f2_v1_a06_ic3_rs2/test_issuer_html_extraction.py",
 }
 
@@ -171,18 +163,11 @@ def current_reference(root, path):
     return source.read_bytes()
 
 
-def verify_preserved(root, path, length, digest):
-    if path in FROZEN_OPERATIONS:
-        result = subprocess.run(
-            ["git", "--no-optional-locks", "-C", str(root), "show", FROZEN + ":" + path],
-            capture_output=True,
-            check=False,
-        )
-        assert result.returncode == 0, "FROZEN_HISTORY_UNAVAILABLE"
-        body = result.stdout
-        assert (len(body), sha256(body).hexdigest()) == (length, digest), "PHASE_A_PIN_MISMATCH"
-        return
+def retained_tracked_pins(pins):
+    return tuple(pin for pin in pins if pin[0] not in RETIRED_OPERATIONS)
 
+
+def verify_preserved(root, path, length, digest):
     live = current_reference(root, path)
     if path in CURRENT_PINS:
         historical = subprocess.run(

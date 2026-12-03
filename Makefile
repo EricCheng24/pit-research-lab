@@ -23,11 +23,23 @@ test:
 
 test-all: test test-database
 
-# Fail on no selected tests (pytest exit 5) or any skipped required case.
+# Select the required physical behaviors explicitly, including both fault outcomes.
+database_test = tests/integration/native_data/test_postgres.py
+database_cases = \
+	test_target_migration_roles_and_old_lineage_refusal \
+	test_commit_both_profiles_typed_values_and_source_locators \
+	test_idempotent_retry_distinct_occurrences_and_versions \
+	test_concurrent_retry_commits_the_occurrence_once \
+	test_rollback_and_constraint_checks \
+	test_device_reconnect_after_acknowledgement_loss[True] \
+	test_device_reconnect_after_acknowledgement_loss[False] \
+	test_native_dump_restore_exact_values_and_retry
+
 test-database:
-	@set -eu; report=$$(mktemp); trap 'rm -f "$$report"' EXIT; \
-	PYTEST_ADDOPTS='' uv run --locked pytest -q --tb=no --show-capture=no -m integration tests/integration/native_data --junitxml "$$report"; \
-	uv run --locked python -c 'import sys; from xml.etree.ElementTree import parse; suites = parse(sys.argv[1]).findall(".//testsuite"); sys.exit(0 if suites and sum(int(s.get("tests", "0")) for s in suites) and all(not int(s.get(k, "0")) for s in suites for k in ("skipped", "errors", "failures")) else "Required physical cases were not all executed")' "$$report"
+	@set -efu; report=$$(mktemp); trap 'rm -f "$$report"' EXIT; \
+	set --; for name in $(database_cases); do set -- "$$@" "$(database_test)::$$name"; done; \
+	PYTEST_ADDOPTS='' PYTEST_PLUGINS='' PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --locked pytest -v --tb=no --show-capture=no "$$@" -m integration --junitxml "$$report"; \
+	uv run --locked python -c 'import sys; from collections import Counter; from xml.etree.ElementTree import parse; cases = parse(sys.argv[1]).findall(".//testcase"); actual = Counter(case.get("name") for case in cases); expected = Counter(node.split("::")[-1] for node in sys.argv[2:]); sys.exit(0 if actual == expected and all(case.find(tag) is None for case in cases for tag in ("skipped", "failure", "error")) else "Required physical cases did not all pass")' "$$report" "$$@"
 
 smoke: test
 

@@ -20,7 +20,7 @@ jobs:
   quality:
     name: Quality
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -109,7 +109,11 @@ jobs:
         env:
           PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: |
+          server_version=$(psql -X -d pitlab_test_ci -At -v ON_ERROR_STOP=1 -c 'SHOW server_version_num')
+          test "$server_version" -ge 160000
+          test "$server_version" -lt 170000
           psql -X -d pitlab_test_ci -v ON_ERROR_STOP=1 <<'SQL'
+          SHOW server_version;
           CREATE DATABASE pitlab_test_ci_restore;
           COMMENT ON DATABASE pitlab_test_ci IS 'PIT Research Lab disposable test';
           COMMENT ON DATABASE pitlab_test_ci_restore IS 'PIT Research Lab disposable test';
