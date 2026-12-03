@@ -5,7 +5,7 @@ from fractions import Fraction as Q
 
 import pytest
 
-from pit_research_lab.mvp.f5.contracts import (
+from pit_research_lab.environment.decisions import (
     CALENDAR_SHA,
     POLICIES,
     DecisionFact,
@@ -14,7 +14,7 @@ from pit_research_lab.mvp.f5.contracts import (
     F5Error,
     IssuerInput,
 )
-from pit_research_lab.mvp.f5.policies import choose
+from pit_research_lab.environment.policies import choose
 
 
 def manual_observation(

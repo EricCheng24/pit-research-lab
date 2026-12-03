@@ -9,10 +9,7 @@ from fractions import Fraction as Q
 
 import pytest
 
-from pit_research_lab.mvp.f2 import research_panel as f2
-from pit_research_lab.mvp.f5 import experiment as e
-from pit_research_lab.mvp.f5 import prices, replay
-from pit_research_lab.mvp.f5.contracts import (
+from pit_research_lab.environment.decisions import (
     CALENDAR_SHA,
     COMPLETE,
     DEGRADED,
@@ -28,7 +25,11 @@ from pit_research_lab.mvp.f5.contracts import (
     digest,
     verify_barrier,
 )
-from pit_research_lab.mvp.f5.policies import choose
+from pit_research_lab.environment.policies import choose
+from pit_research_lab.evaluation import policy_comparison as e
+from pit_research_lab.evaluation import prices
+from pit_research_lab.mvp.f5 import legacy_origin, replay
+from pit_research_lab.research import panel as f2
 
 
 @pytest.fixture(scope="module")
@@ -393,7 +394,7 @@ def test_partial_mark_reads_do_not_post_partial_book_event(unit_inputs):
 @pytest.mark.parametrize("mode", ["unit_trusted", "absent", "mismatched", "fake_grant"])
 def test_cli_trusted_embedding_wiring_stops_at_artifact_gate(tmp_path, monkeypatch, mode):
     """UNIT-ONLY origin callback control; deliberately NEVER a genuine producer PASS."""
-    from pit_research_lab.mvp.f5 import cli, inputs
+    from pit_research_lab.mvp.f5 import cli
 
     producer = tmp_path / "unit_record_only"
     producer.mkdir(mode=0o700)
@@ -405,7 +406,7 @@ def test_cli_trusted_embedding_wiring_stops_at_artifact_gate(tmp_path, monkeypat
 
     def unit_witness(directory, expected):
         trace.append("unit_witness")
-        return inputs.ProducerOrigin(
+        return legacy_origin.ProducerOrigin(
             directory,
             "f" * 64 if mode == "mismatched" else expected,
             "1" * 40,
@@ -418,12 +419,12 @@ def test_cli_trusted_embedding_wiring_stops_at_artifact_gate(tmp_path, monkeypat
 
     def unit_artifact_stop(directory, expected, origin):
         if origin is None:
-            inputs.require_origin(directory, expected, None)
+            legacy_origin.require_origin(directory, expected, None)
         trace.append("artifact_gate")
         assert origin._grant
         # Real artifact gate still rejects this empty unit root after local binding.
         with pytest.raises(F5Error, match="ARTIFACT_INVENTORY"):
-            inputs.require_origin(directory, expected, origin)
+            legacy_origin.require_origin(directory, expected, origin)
         raise F5Error("UNIT_ARTIFACT_GATE_STOP")
 
     monkeypatch.setattr(replay, "import_f3", unit_artifact_stop)

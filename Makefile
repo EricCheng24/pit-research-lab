@@ -7,13 +7,13 @@ lock-check:
 	uv lock --check
 
 lint:
-	uv run --locked ruff check src tests scripts migrations
+	uv run --locked ruff check src tests
 
 format-check:
-	uv run --locked ruff format --check src tests scripts migrations
+	uv run --locked ruff format --check src tests
 
 format:
-	uv run --locked ruff format src tests scripts migrations
+	uv run --locked ruff format src tests
 
 typecheck:
 	uv run --locked mypy src/pit_research_lab
@@ -21,8 +21,25 @@ typecheck:
 test:
 	uv run --locked pytest -q -m "not integration"
 
-test-all: test
-	uv run --locked pytest -q -m integration
+test-all: test test-database
+
+# Select the required physical behaviors explicitly, including both fault outcomes.
+database_test = tests/integration/native_data/test_postgres.py
+database_cases = \
+	test_target_migration_roles_and_old_lineage_refusal \
+	test_commit_both_profiles_typed_values_and_source_locators \
+	test_idempotent_retry_distinct_occurrences_and_versions \
+	test_concurrent_retry_commits_the_occurrence_once \
+	test_rollback_and_constraint_checks \
+	test_device_reconnect_after_acknowledgement_loss[True] \
+	test_device_reconnect_after_acknowledgement_loss[False] \
+	test_native_dump_restore_exact_values_and_retry
+
+test-database:
+	@set -efu; report=$$(mktemp); trap 'rm -f "$$report"' EXIT; \
+	set --; for name in $(database_cases); do set -- "$$@" "$(database_test)::$$name"; done; \
+	PYTEST_ADDOPTS='' PYTEST_PLUGINS='' PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --locked pytest -v --tb=no --show-capture=no "$$@" -m integration --junitxml "$$report"; \
+	uv run --locked python -c 'import sys; from collections import Counter; from xml.etree.ElementTree import parse; cases = parse(sys.argv[1]).findall(".//testcase"); actual = Counter(case.get("name") for case in cases); expected = Counter(node.split("::")[-1] for node in sys.argv[2:]); sys.exit(0 if actual == expected and all(case.find(tag) is None for case in cases for tag in ("skipped", "failure", "error")) else "Required physical cases did not all pass")' "$$report" "$$@"
 
 smoke: test
 
@@ -30,33 +47,3 @@ build:
 	uv build
 
 check: lock-check lint format-check typecheck test
-
-db-preflight:
-	uv run --locked python scripts/database.py preflight dev
-
-db-test-preflight:
-	uv run --locked python scripts/database.py preflight test
-
-db-up:
-	uv run --locked python scripts/database.py up dev
-
-db-test-up:
-	uv run --locked python scripts/database.py up test
-
-db-down:
-	uv run --locked python scripts/database.py down dev
-
-db-test-down:
-	uv run --locked python scripts/database.py down test
-
-db-probe:
-	uv run --locked python scripts/database.py probe dev
-
-db-test-probe:
-	uv run --locked python scripts/database.py probe test
-
-db-test-destroy:
-	uv run --locked python scripts/database.py destroy-test
-
-db-migrate:
-	uv run --locked alembic -c alembic.ini -x target=dev upgrade head

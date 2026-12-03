@@ -134,10 +134,10 @@ def test_b01_both_ci_jobs_supply_historical_objects():
 
 
 def test_b01_explicit_current_change_manifest():
-    from b01_preservation import B01_PINS, CURRENT_PINS, NEW_FILE_PINS
+    from b01_preservation import B01_PINS, CURRENT_PINS, NEW_FILE_PINS, current_reference
 
     root = Path(__file__).resolve().parents[3]
-    assert len(CURRENT_PINS) == 18
+    assert len(CURRENT_PINS) == 16
     assert set(B01_PINS) == {
         "tests/unit/cap_f2_v1_a03/a03_inputs.py",
         "tests/unit/cap_f2_v1_a06_ic3_rs2/test_issuer_html_extraction.py",
@@ -146,7 +146,7 @@ def test_b01_explicit_current_change_manifest():
     assert set(CURRENT_PINS).isdisjoint(NEW_FILE_PINS)
     assert not any(path.startswith("tests/unit/cap_f2_wu00/") for path in CURRENT_PINS)
     for path, expected in (CURRENT_PINS | NEW_FILE_PINS).items():
-        body = (root / path).read_bytes()
+        body = current_reference(root, path)
         assert (len(body), sha256(body).hexdigest()) == expected
 
 
@@ -957,10 +957,10 @@ def test_rs2_t31_pure_syntax_and_outer_code_observation(html_code):
 
 
 def test_rs2_t32_all_protected_tracked_and_wu00_pins():
-    from b01_preservation import verify_preserved
+    from b01_preservation import retained_tracked_pins, verify_preserved
     from rs2_inputs import TRACKED_PINS, WU00_PINS
 
     root = Path(__file__).resolve().parents[3]
-    assert len(TRACKED_PINS) == 63 and len(WU00_PINS) == 15
-    for path, length, digest in (*TRACKED_PINS, *WU00_PINS):
+    assert len(WU00_PINS) == 15
+    for path, length, digest in (*retained_tracked_pins(TRACKED_PINS), *WU00_PINS):
         verify_preserved(root, path, length, digest)

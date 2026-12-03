@@ -15,10 +15,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from pit_research_lab.mvp.f2 import research_panel as f2
-from pit_research_lab.mvp.f3_l1 import replay as f3_replay
-
-from .contracts import (
+from pit_research_lab.environment.decisions import (
     COMPLETE,
     DEGRADED,
     INCOMPLETE,
@@ -31,27 +28,31 @@ from .contracts import (
     safe_reason,
     wire,
 )
-from .experiment import census, evaluate, prepare
-from .inputs import (
+from pit_research_lab.evaluation import research_replay as f3_replay
+from pit_research_lab.evaluation.policy_comparison import census, evaluate, prepare
+from pit_research_lab.evaluation.prices import pinned_body
+from pit_research_lab.research import panel as f2
+
+from .legacy_origin import (
     OriginWitness,
     ProducerOrigin,
     establish_from_witness,
     import_f3,
     regular_bytes,
 )
-from .prices import check_compatibility, pinned_body
 
 ARTIFACTS = ("spec", "decisions", "ledger", "metrics", "evidence")
 CODE_FILES = (
-    "__init__",
-    "contracts",
-    "inputs",
-    "prices",
-    "policies",
-    "accounting",
-    "experiment",
-    "replay",
-    "cli",
+    "mvp/f5/__init__.py",
+    "mvp/f5/legacy_origin.py",
+    "mvp/f5/replay.py",
+    "mvp/f5/cli.py",
+    "environment/decisions.py",
+    "environment/policies.py",
+    "evaluation/policy_inputs.py",
+    "evaluation/prices.py",
+    "evaluation/accounting.py",
+    "evaluation/policy_comparison.py",
 )
 TEST_FILES = (
     "__init__",
@@ -67,7 +68,7 @@ def provenance() -> dict[str, Any]:
     require(sys.version_info[:2] == (3, 12), "PYTHON_312_REQUIRED")
     result = f3_replay.provenance()
     files = list(result["files"])
-    paths = ["src/pit_research_lab/mvp/f5/" + n + ".py" for n in CODE_FILES]
+    paths = ["src/pit_research_lab/" + n for n in CODE_FILES]
     paths += ["tests/unit/mvp_f5/" + n + ".py" for n in TEST_FILES]
     for name in paths:
         raw = regular_bytes(f2.ROOT / name)
@@ -132,7 +133,7 @@ def _now() -> str:
 
 def blocked_census(reason: str) -> dict[str, Any]:
     """Account intended slots without inventing policy calls or source qualification."""
-    from .contracts import DecisionSlot, seal_slots
+    from pit_research_lab.environment.decisions import DecisionSlot, seal_slots
 
     try:
         # Structural calendar integrity only; no event price API/native read.
@@ -238,7 +239,6 @@ def run_to_directory(
         attempt["origin_handoff_status"] = "ORIGIN_ARTIFACT_AND_SEMANTICS_VERIFIED"
         stage("F3_ORIGIN_AND_SOURCE_SEMANTICS_VERIFIED")
         observed = provenance()
-        check_compatibility()
         body = pinned_body()  # structural source validation, not an event-price read
         protocol = Protocol()
         protocol.validate()
@@ -324,7 +324,6 @@ def run_to_directory(
             "RESOURCE_BUDGET",
         )
         require(observed == provenance(), "SOURCE_CHANGED_DURING_RUN")
-        check_compatibility()
         refs = [
             {
                 "file": n + ".json",

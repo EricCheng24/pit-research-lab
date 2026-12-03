@@ -74,7 +74,7 @@ def test_t01_t28_exact_accepted_baseline(rs2_fixture):
     )
     candidates = (*rs2_fixture.CANDIDATE_PINS, *extra)
     assert len(rs2_fixture.CANDIDATE_PINS) == 46
-    assert len(candidates) == 51 and len(rs2_fixture.TRACKED_PINS) == 63
+    assert len(candidates) == 51
     assert len({name for name, _, _ in candidates}) == 51
     assert len(rs2_fixture.WU00_PINS) == 15
     ic1_path = "tests/unit/cap_f2_v1_a06_ic1/test_market_source_slice.py"
@@ -106,7 +106,8 @@ def test_t01_t28_exact_accepted_baseline(rs2_fixture):
     )
     for path, historical_pin in historical_versions.items():
         assert tuple(pin for pin in candidates if pin[0] == path) == ((path, *historical_pin),)
-    for name, length, digest in (*candidates, *rs2_fixture.TRACKED_PINS, *rs2_fixture.WU00_PINS):
+    tracked = preservation.retained_tracked_pins(rs2_fixture.TRACKED_PINS)
+    for name, length, digest in (*candidates, *tracked, *rs2_fixture.WU00_PINS):
         if name in current_versions:
             length, digest = current_versions[name]
         preservation.verify_preserved(REPOSITORY, name, length, digest)

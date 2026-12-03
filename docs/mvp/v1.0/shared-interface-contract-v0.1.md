@@ -1,5 +1,9 @@
 # Academic MVP — Shared Interface Contract v0.1
 
+> Historical design record. C03-A retired the standalone F6 backend, draft
+> resource issuance, and the IF03 candidate format. See the
+> [C03-A migration note](../../development/c03-a-retirement.md) for current entry points.
+
 - **Document version:** v0.1
 - **Recording date:** 2026-11-06
 - **Recording scope:** docs-only amendment; previously accepted construction; logical freeze pending Owner/independent review; no product/engineering acceptance.

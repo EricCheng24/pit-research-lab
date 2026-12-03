@@ -4,8 +4,9 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-from .contracts import F5Error, safe_reason
-from .inputs import OriginWitness
+from pit_research_lab.environment.decisions import F5Error, safe_reason
+
+from .legacy_origin import OriginWitness
 from .replay import run_to_directory
 
 

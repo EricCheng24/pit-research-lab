@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from pit_research_lab.mvp.f2 import research_panel as f2
-from pit_research_lab.mvp.f3_l1 import experiment as e
-from pit_research_lab.mvp.f3_l1 import replay as r
-from pit_research_lab.mvp.f3_l1.contracts import fraction_read, wire_bytes
+from pit_research_lab.evaluation import research_replay as r
+from pit_research_lab.evaluation import walk_forward as e
+from pit_research_lab.evaluation.walk_forward_contracts import fraction_read, wire_bytes
+from pit_research_lab.research import panel as f2
 
 
 @pytest.fixture(scope="module")
@@ -24,7 +24,7 @@ def replays(tmp_path_factory):
             sys.executable,
             "-B",
             "-m",
-            "pit_research_lab.mvp.f3_l1.cli",
+            "pit_research_lab.evaluation.research_cli",
             "--output-dir",
             str(out),
         ]
@@ -60,9 +60,9 @@ def read(out, name):
 @pytest.fixture(scope="module")
 def prepared_before_scoring(tmp_path_factory):
     """Actual experiment; distinguish scoring access from legal historical training reads."""
-    from pit_research_lab.mvp.f3_l1.contracts import Protocol
+    from pit_research_lab.evaluation.walk_forward_contracts import Protocol
 
-    panel = f2.load_panel()
+    panel = f2.load_synthetic_panel()
     stages, score_entries, historical_oos_ids = [], [], set()
     scoring = False
     scoring_reads = 0
@@ -245,7 +245,7 @@ def test_N08_disk_drift_attempt_schema_and_provenance(replays, tmp_path, monkeyp
 
     def drift(path):
         pin = original(path)
-        return {**pin, "sha256": "0" * 64} if path.endswith("experiment.py") else pin
+        return {**pin, "sha256": "0" * 64} if path.endswith("walk_forward.py") else pin
 
     monkeypatch.setattr(r, "_pin", drift)
     assert f2.digest(observed) != f2.digest(r.provenance())
@@ -260,7 +260,7 @@ def test_failure_attempt_has_no_fabricated_outputs(tmp_path, monkeypatch):
     def refuse():
         raise f2.PanelError("SOURCE_PIN_MISMATCH")
 
-    monkeypatch.setattr(r, "load_panel", refuse)
+    monkeypatch.setattr(r, "load_synthetic_panel", refuse)
     out = tmp_path / "failure"
     with pytest.raises(f2.PanelError, match="SOURCE_PIN_MISMATCH"):
         r.run_to_directory(out)

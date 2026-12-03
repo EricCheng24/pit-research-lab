@@ -359,7 +359,7 @@ def test_fold_projection_joins_native_ids_and_preserves_coefficients():
 
 
 def test_source_transcription_matches_static_native_definitions_without_import():
-    source = ROOT / "src/pit_research_lab/mvp/f3_l1/contracts.py"
+    source = ROOT / "src/pit_research_lab/evaluation/walk_forward_contracts.py"
     tree = ast.parse(source.read_text())
     constants = {
         node.targets[0].id: ast.literal_eval(node.value)
@@ -391,7 +391,7 @@ def test_source_transcription_matches_static_native_definitions_without_import()
         }
     }
     assert all(c.fixed_protocol()[key] == value for key, value in fields.items())
-    panel = ROOT / "tests/fixtures/mvp_f3_l1/revenue_growth_panel_v0_1.json"
+    panel = ROOT / "src/pit_research_lab/research/data/revenue_growth_panel_v0_1.json"
     assert hashlib.sha256(panel.read_bytes()).hexdigest() == c.SOURCE_SHA256
     data = json.loads(panel.read_bytes())
     assert hashlib.sha256(c.canonical_json(data)).hexdigest() == c.DATASET_SHA256

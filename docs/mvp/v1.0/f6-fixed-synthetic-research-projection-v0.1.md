@@ -1,5 +1,11 @@
 # F6 Fixed Synthetic F3-L1 Research Projection v0.1
 
+> Historical design record. C03-A retired the standalone F6 backend, draft
+> resource issuance, and the IF03 candidate format. The transport sections and
+> original three-scenario fixture described below record the pre-retirement
+> design. The current fixture keeps the display scenarios. See the
+> [C03-A migration note](../../development/c03-a-retirement.md) for current entry points.
+
 Task: MVP-P1-01 / F6-08. Owner-authorized scope: eight additive contract/projection/test/fixture/document files. Base: `785d57d6d3f81236355b22c1089e2b829a3f3fcb`. Implementation remains pending separate Independent Review and Owner adjudication. This document reports no actual experiment, native artifact verification, replay execution, server or browser result.
 
 ## 1. Scope and trust boundary

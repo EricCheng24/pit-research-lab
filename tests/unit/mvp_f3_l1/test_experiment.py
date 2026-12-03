@@ -3,15 +3,15 @@ from fractions import Fraction as Q
 
 import pytest
 
-from pit_research_lab.mvp.f2.research_panel import PanelError
-from pit_research_lab.mvp.f3_l1 import experiment as e
-from pit_research_lab.mvp.f3_l1.contracts import (
+from pit_research_lab.evaluation import walk_forward as e
+from pit_research_lab.evaluation.walk_forward_contracts import (
     FOLDS,
     Protocol,
     decimal_text,
     fraction_read,
     fraction_wire,
 )
+from pit_research_lab.research.panel import PanelError
 
 
 def test_P04_independent_nonperfect_rational_ols():

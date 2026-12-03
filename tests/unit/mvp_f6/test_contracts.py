@@ -23,11 +23,7 @@ def ref(kind, digest="1" * 64):
     return {"kind": kind.value, "sha256": digest}
 
 
-def refs(complete=True, attempt=ATTEMPT_ID):
-    if not complete:
-        return {
-            k: c.unavailable(c.Reason.NOT_STARTED) for k in ("native_attempt_id", *c.REF_FIELDS)
-        }
+def refs(attempt=ATTEMPT_ID):
     return {
         "native_attempt_id": c.present(attempt),
         **{
@@ -50,14 +46,12 @@ def refs(complete=True, attempt=ATTEMPT_ID):
     }
 
 
-def verification(passed=False):
+def verification():
     return {
-        "state": "PASSED_NATIVE_DIRECTORY_AND_APP_LINKS" if passed else "NOT_CHECKED",
+        "state": "PASSED_NATIVE_DIRECTORY_AND_APP_LINKS",
         "scope": "NATIVE_F3_ARTIFACTS_AND_APP_LAUNCH_BINDING",
-        "checked_at": c.present(NOW) if passed else c.unavailable(c.Reason.NOT_YET_AVAILABLE),
-        "manifest_sha256": c.present("f" * 64)
-        if passed
-        else c.unavailable(c.Reason.NOT_YET_AVAILABLE),
+        "checked_at": c.present(NOW),
+        "manifest_sha256": c.present("f" * 64),
         "failure": c.unavailable(c.Reason.NO_FAILURE),
     }
 
@@ -139,65 +133,14 @@ def fact():
 
 
 def payload(kind):
-    if kind == c.Kind.SUBMISSION_REQUEST:
-        return dict(
-            schema_version=c.VERSION,
-            kind=kind.value,
-            capability_id=c.CAPABILITY_ID,
-            capability_revision="0" * 64,
-            data_mode="SYNTHETIC_GOLDEN",
-            idempotency_key=APP_ID,
-        )
-    if kind == c.Kind.ERROR:
-        return dict(
-            schema_version=c.VERSION,
-            kind=kind.value,
-            code="INVALID_REQUEST",
-            request_id=APP_ID,
-            app_run_id=c.unavailable(c.Reason.NOT_STARTED),
-        )
     if kind == c.Kind.CAPABILITY:
         fixture = json.loads((FIXTURES / "projection_v0_1.json").read_bytes())
         return fixture["scenarios"][0]["wire"]["payload"]
-    if kind == c.Kind.RUN_RECEIPT:
-        return dict(
-            app_run_id=APP_ID,
-            run_kind="EXPERIMENT",
-            replay_of_app_run_id=c.unavailable(c.Reason.NOT_A_REPLAY),
-            accepted_at=NOW,
-            idempotency_key=APP_ID,
-            request_fingerprint="4" * 64,
-            capability_id=c.CAPABILITY_ID,
-            capability_revision="0" * 64,
-            native_refs=refs(False),
-            status_path=c.BASE_PATH + APP_ID,
-        )
-    if kind == c.Kind.RUN_STATUS:
-        return dict(
-            app_run_id=APP_ID,
-            run_kind="EXPERIMENT",
-            replay_of_app_run_id=c.unavailable(c.Reason.NOT_A_REPLAY),
-            catalog_revision="0",
-            phase="VERIFYING",
-            accepted_at=NOW,
-            updated_at=NOW,
-            started_at=c.present(NOW),
-            finished_at=c.unavailable(c.Reason.NOT_YET_AVAILABLE),
-            native_refs=refs(),
-            native_execution_status=c.present("SUCCEEDED"),
-            completed_stages=[],
-            first_failure=c.unavailable(c.Reason.NO_FAILURE),
-            release=dict(
-                state="UNAVAILABLE", reason="RESULT_NOT_RELEASED", verification=verification()
-            ),
-            result_path=c.unavailable(c.Reason.RESULT_NOT_RELEASED),
-            evidence_path=c.unavailable(c.Reason.RESULT_NOT_RELEASED),
-        )
     if kind == c.Kind.VERIFIED_RESULT:
         return dict(
             app_run_id=APP_ID,
             native_refs=refs(),
-            verification=verification(True),
+            verification=verification(),
             question=c.QUESTION,
             h0="beta = 0",
             h1="beta != 0",
@@ -225,7 +168,7 @@ def payload(kind):
         return dict(
             app_run_id=APP_ID,
             native_refs=refs(),
-            verification=verification(True),
+            verification=verification(),
             evidence_scope="EXECUTED_AUTHORED_SYNTHETIC_RESEARCH_ONLY",
             test_execution_attestation="NOT_ATTESTED_BY_EXPERIMENT_RUNTIME",
             application_build_ref="a" * 64,
@@ -287,8 +230,8 @@ def payload(kind):
         state="MATCH",
         original_native_refs=refs(),
         replay_native_refs=refs(attempt=REPLAY_ID),
-        original_verification=verification(True),
-        replay_verification=verification(True),
+        original_verification=verification(),
+        replay_verification=verification(),
         basis_check=dict(state="SAME", reasons=[]),
         comparisons=[
             dict(
@@ -316,29 +259,16 @@ def payload(kind):
 
 def example(kind):
     value = payload(kind)
-    if kind in (c.Kind.SUBMISSION_REQUEST, c.Kind.ERROR):
-        return value
-    execution = (
-        "NOT_RUN"
-        if kind == c.Kind.CAPABILITY
-        else "PENDING"
-        if kind == c.Kind.RUN_RECEIPT
-        else "RUNNING"
-        if kind == c.Kind.RUN_STATUS
-        else "SUCCEEDED"
-    )
-    provenance = (
-        "NOT_EXECUTED" if kind in (c.Kind.CAPABILITY, c.Kind.RUN_RECEIPT) else "ACTUAL_F3_CLI"
-    )
+    is_capability = kind == c.Kind.CAPABILITY
     return dict(
         schema_version=c.VERSION,
         kind=kind.value,
         non_if03=True,
         data_mode="SYNTHETIC_GOLDEN",
         pit_status="UNRESOLVED",
-        execution_status=execution,
+        execution_status="NOT_RUN" if is_capability else "SUCCEEDED",
         evidence_class="UNVERIFIED",
-        execution_provenance=provenance,
+        execution_provenance="NOT_EXECUTED" if is_capability else "ACTUAL_F3_CLI",
         source_refs=[],
         limitations=[*c.NATIVE_LIMITATIONS, *c.APP_LIMITATIONS],
         payload=value,
@@ -375,7 +305,15 @@ def test_missing_extra_version_kind_and_wrong_model_refuse(kind):
         with pytest.raises(c.ContractError):
             c.DOCUMENT_TYPES[kind].from_wire(changed)
     with pytest.raises(c.ContractError):
-        c.SubmissionRequest.from_wire(example(c.Kind.CAPABILITY))
+        c.VerifiedResultView.from_wire(example(c.Kind.CAPABILITY))
+
+
+@pytest.mark.parametrize("kind", ["SUBMISSION_REQUEST", "RUN_RECEIPT", "RUN_STATUS", "ERROR"])
+def test_retired_transport_kind_is_not_a_view(kind):
+    source = example(c.Kind.CAPABILITY)
+    source["kind"] = kind
+    with pytest.raises(c.ContractError):
+        c.parse_document(c.canonical_json(source))
 
 
 @pytest.mark.parametrize(
@@ -505,10 +443,10 @@ def test_fraction_precision_zero_and_4096_digit_boundaries():
     ],
 )
 def test_reference_slots_are_closed(slot):
-    source = example(c.Kind.RUN_RECEIPT)
+    source = example(c.Kind.VERIFIED_RESULT)
     source["payload"]["native_refs"]["native_attempt_id"] = slot
     with pytest.raises(c.ContractError):
-        c.ApplicationRunReceipt.from_wire(source)
+        c.VerifiedResultView.from_wire(source)
 
 
 def test_native_reference_domains_and_required_release_refs():
@@ -525,33 +463,6 @@ def test_native_reference_domains_and_required_release_refs():
     changed["payload"]["native_refs"]["protocol_ref"]["value"]["sha256"] = "0" * 64
     with pytest.raises(c.ContractError):
         c.VerifiedResultView.from_wire(changed)
-
-
-def test_submission_cannot_override_fixed_configuration():
-    source = example(c.Kind.SUBMISSION_REQUEST)
-    for key in (
-        "seed",
-        "method",
-        "protocol",
-        "cutoff",
-        "dataset_path",
-        "output_dir",
-        "args",
-        "shell",
-        "env",
-    ):
-        with pytest.raises(c.ContractError):
-            c.SubmissionRequest.from_wire({**source, key: 17})
-    for field in ("capability_id", "data_mode"):
-        with pytest.raises(c.ContractError):
-            c.SubmissionRequest.from_wire({**source, field: "UNSUPPORTED"})
-    descriptor = c.CapabilityDescriptor.from_wire(example(c.Kind.CAPABILITY))
-    source["capability_revision"] = descriptor.to_wire()["payload"]["capability_revision"]
-    with pytest.raises(c.ContractError, match="SERVICE_NOT_READY"):
-        c.validate_submission_selection(c.SubmissionRequest.from_wire(source), descriptor)
-    source["capability_revision"] = "0" * 64
-    with pytest.raises(c.ContractError, match="CAPABILITY_CHANGED"):
-        c.validate_submission_selection(c.SubmissionRequest.from_wire(source), descriptor)
 
 
 @pytest.mark.parametrize(
@@ -600,27 +511,7 @@ def test_no_status_or_evidence_promotion(field, value):
         c.VerifiedResultView.from_wire(source)
 
 
-def test_early_native_success_is_independent_of_release_and_execution():
-    source = example(c.Kind.RUN_STATUS)
-    assert c.RunStatusResponse.from_wire(source).to_wire()["execution_status"] == "RUNNING"
-    source["execution_status"] = "SUCCEEDED"
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-    source["execution_status"] = "RUNNING"
-    source["payload"]["release"]["state"] = "AVAILABLE"
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
 def test_fixture_cannot_claim_actual_success_or_release():
-    source = example(c.Kind.RUN_STATUS)
-    source.update(execution_provenance="FIXTURE_ONLY", execution_status="NOT_RUN")
-    source["limitations"].append(c.FIXTURE_LIMITATION)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-    source["execution_status"] = "SUCCEEDED"
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
     result = example(c.Kind.VERIFIED_RESULT)
     result.update(execution_provenance="FIXTURE_ONLY", execution_status="NOT_RUN")
     result["limitations"].append(c.FIXTURE_LIMITATION)
@@ -710,12 +601,16 @@ def test_authored_fixture_manifest_and_actual_not_run():
     assert manifest["if03_issuance"] is False and manifest["formal_golden_acceptance"] is False
     for scenario in json.loads(raw)["scenarios"]:
         if "wire" in scenario:
-            wire = c.parse_document(c.canonical_json(scenario["wire"])).to_wire()
+            wrapper = {"scenario_execution_status": "SUCCEEDED", "wire": scenario["wire"]}
+            wire = c.parse_document(c.canonical_json(wrapper["wire"])).to_wire()
             assert (
                 wire["execution_status"] == "NOT_RUN"
                 and wire["execution_provenance"] == "FIXTURE_ONLY"
             )
             assert wire["evidence_class"] == "UNVERIFIED"
+            wire["scenario_execution_status"] = wrapper["scenario_execution_status"]
+            with pytest.raises(c.ContractError):
+                c.parse_document(c.canonical_json(wire))
 
 
 def test_f6_import_root_and_static_isolation():
@@ -749,11 +644,10 @@ def test_f6_import_root_and_static_isolation():
 
 # Independent literal vectors authored from the documented byte specification.
 EXPECTED_CAPABILITY_BYTES = b'F6_FIXED_RESEARCH_CAPABILITY_V0.1\x00{"application_build_ref":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","capability_id":"fixed-synthetic-f3-l1-v0.1","cutoff_count":96,"dataset_digest":{"kind":"F2_PANEL_RESEARCH_BYTES","sha256":"8c2b03e3875e2029a3d9e0534588b76a5e470e944cea746fdd1fb7aba917927d"},"decision_frequency":"WEEKLY","folds":[{"history_end":48,"name":"F1","test_end":72,"test_start":48},{"history_end":72,"name":"F2","test_end":96,"test_start":72}],"h0":"beta = 0","h1":"beta != 0","horizon_sessions":20,"issuer_count":5,"manifest_bytes_sha256":"7b0cb1bec7b4d42ea55670eeb9d8ee4b744e7c39368cadd7e0eb1298deeb3219","method_id":"OLS_INTERCEPT_ONE_REGRESSOR_V1","native_protocol_schema":"F3_L1_RESEARCH_V0.1","native_provenance_basis":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","numeric_policy":"FRACTION_REDUCED_4096_DECIMAL50_FIXED12_HALF_EVEN_V1","protocol_ref":{"kind":"F3_PROTOCOL_PAYLOAD","sha256":"b5e30ec4033541cb9ec9ad542053430d495532b56298a99c418f6b945c95af66"},"question":"Does PIT monthly revenue growth predict subsequent synthetic returns?","replay_modes":["NATIVE_DIRECTORY_VERIFICATION","FRESH_PROCESS_NATIVE_RESEARCH_REPLAY"],"resource_policy_ref":{"reason":"NOT_YET_AVAILABLE","state":"UNAVAILABLE"},"schema_version":"F6_FIXED_SYNTHETIC_F3_L1_RESEARCH_V0.1","seed":17,"source_bytes_sha256":"8c2b03e3875e2029a3d9e0534588b76a5e470e944cea746fdd1fb7aba917927d"}'
-EXPECTED_SUBMISSION_BYTES = b'F6_FIXED_RESEARCH_SUBMISSION_V0.1\x00{"capability_id":"fixed-synthetic-f3-l1-v0.1","capability_revision":"0000000000000000000000000000000000000000000000000000000000000000","data_mode":"SYNTHETIC_GOLDEN","kind":"SUBMISSION_REQUEST","schema_version":"F6_FIXED_SYNTHETIC_F3_L1_RESEARCH_V0.1"}'
 EXPECTED_PROTOCOL_BYTES = b'{"exclusion_policy":"TYPED_UNAVAILABLE_NO_IMPUTATION_NO_OLDER_PAIR_FALLBACK","feature":"LATEST_AVAILABLE_MONTH_OVER_IMMEDIATE_PREDECESSOR_MINUS_ONE","folds":[{"history_end":48,"name":"F1","test_end":72,"test_start":48},{"history_end":72,"name":"F2","test_end":96,"test_start":72}],"h0":"beta = 0","h1":"beta != 0","horizon_sessions":20,"limitations":["AUTHORED_SYNTHETIC_INFRASTRUCTURE_ONLY","NOT_REAL_TWSE_OR_HISTORICAL_PIT_CERTIFICATION","NO_IF03_ISSUANCE_OR_IF05_ADMISSION","NO_IID_PVALUES_CI_OR_H0_REJECTION","REPEATED_MONTHLY_SIGNALS_AND_DEPENDENT_ENTITIES","OVERLAPPING_20_SESSION_OUTCOMES","DESCRIPTIVE_ASSOCIATION_AND_OOS_ASSESSMENT_ONLY","NO_CAUSAL_OR_PROFITABILITY_CLAIM"],"method":"OLS_INTERCEPT_ONE_REGRESSOR_V1","min_issuers":3,"min_test_cutoffs":20,"min_test_rows":80,"min_train_cutoffs":40,"min_train_rows":180,"non_if03":true,"numeric_policy":"FRACTION_REDUCED_4096_DECIMAL50_FIXED12_HALF_EVEN_V1","question":"Does PIT monthly revenue growth predict subsequent synthetic returns?","schema":"F3_L1_RESEARCH_V0.1","seed":17,"temporal_policy":{"feature":"public_delivery < decision","fit":"17:00_FIRST_TEST_SESSION","prediction":"18:00_LAST_SESSION_OF_WEEK","purge":"outcome_end < first_test_start_mark","score":"sealed_prediction_then_mature_outcome","target":"20_SUBSEQUENT_SESSION_CLOSES","training_label":"available_at <= fit","validation":"NOT_APPLICABLE_NO_TUNING"}}'
 
 
-def test_exact_control_fingerprint_vectors_and_excluded_fields():
+def test_exact_capability_and_protocol_vectors():
     capability = payload(c.Kind.CAPABILITY)
     assert c.capability_control_bytes(capability) == EXPECTED_CAPABILITY_BYTES
     assert (
@@ -762,14 +656,6 @@ def test_exact_control_fingerprint_vectors_and_excluded_fields():
     )
     assert c.canonical_json(c.fixed_protocol()) == EXPECTED_PROTOCOL_BYTES
     assert c.PROTOCOL_SHA256 == "b5e30ec4033541cb9ec9ad542053430d495532b56298a99c418f6b945c95af66"
-    request = payload(c.Kind.SUBMISSION_REQUEST)
-    assert c.submission_control_bytes(request) == EXPECTED_SUBMISSION_BYTES
-    assert (
-        c.submission_fingerprint(request)
-        == "997de81ef50bc5e0f9eed4058ac170b856d5bc467fb4131180b4f4c6896f6be0"
-    )
-    request["idempotency_key"] = REPLAY_ID
-    assert c.submission_control_bytes(request) == EXPECTED_SUBMISSION_BYTES
     capability.update(
         capability_revision="f" * 64,
         submission_gate="JOB_BUSY",
@@ -784,452 +670,3 @@ def test_exact_control_fingerprint_vectors_and_excluded_fields():
     capability["invented"] = "extension"
     with pytest.raises(c.ContractError):
         c.capability_control_bytes(capability)
-
-
-# REM01 examples are unauthenticated wire claims, never observed process evidence.
-def rem01_failure(code="CHILD_NONZERO_EXIT"):
-    return dict(
-        code=code,
-        native_code=c.unavailable(c.Reason.NOT_YET_AVAILABLE),
-        first_observed_at=NOW,
-        stage=c.unavailable(c.Reason.NOT_YET_AVAILABLE),
-    )
-
-
-def rem01_stages(count=11):
-    return [
-        dict(stage=stage, finished_at=NOW, elapsed_ns=str(i))
-        for i, stage in enumerate(c.STAGES[:count])
-    ]
-
-
-def rem01_status(case):
-    source = example(c.Kind.RUN_STATUS)
-    data = source["payload"]
-    if case in (
-        "intent",
-        "starting",
-        "reconcile_pending",
-        "blocked_policy",
-        "fixture_intent",
-        "fixture_withheld",
-    ):
-        source.update(execution_status="PENDING", execution_provenance="NOT_EXECUTED")
-        data.update(
-            phase="INTENT_RECORDED",
-            started_at=c.unavailable(c.Reason.NOT_STARTED),
-            finished_at=c.unavailable(c.Reason.NOT_YET_AVAILABLE),
-            native_refs=refs(False),
-            native_execution_status=c.unavailable(c.Reason.NOT_STARTED),
-            completed_stages=[],
-        )
-    if case == "starting":
-        data["phase"] = "STARTING"
-    if case == "running":
-        data.update(
-            phase="NATIVE_RUNNING",
-            native_refs=refs(False),
-            native_execution_status=c.unavailable(c.Reason.NOT_YET_AVAILABLE),
-            completed_stages=[],
-        )
-    if case == "running_partial":
-        data.update(
-            phase="NATIVE_RUNNING",
-            native_refs=refs(False),
-            native_execution_status=c.present("RUNNING"),
-            completed_stages=rem01_stages(2),
-        )
-        data["native_refs"]["native_attempt_id"] = c.present(ATTEMPT_ID)
-        data["native_refs"]["experiment_ref"] = refs()["experiment_ref"]
-    if case in ("verifying", "reconcile_running"):
-        data["completed_stages"] = rem01_stages()
-    if case in ("reconcile_pending", "reconcile_running"):
-        data["phase"] = "RECONCILING"
-    if case == "failed":
-        source["execution_status"] = "FAILED"
-        data.update(
-            phase="FAILED",
-            finished_at=c.present(NOW),
-            native_execution_status=c.present("FAILED"),
-            first_failure=c.present(rem01_failure()),
-        )
-        data["release"].update(state="BLOCKED", reason="CHILD_NONZERO_EXIT")
-    if case in ("blocked_policy", "fixture_withheld"):
-        source.update(execution_status="BLOCKED", pit_status="WITHHELD")
-        data["phase"] = "BLOCKED"
-        data["release"].update(state="BLOCKED", reason="NATIVE_WITHHELD")
-    if case == "blocked_recovery":
-        source["execution_status"] = "BLOCKED"
-        data.update(
-            phase="BLOCKED",
-            native_refs=refs(False),
-            native_execution_status=c.unavailable(c.Reason.NOT_YET_AVAILABLE),
-            first_failure=c.present(rem01_failure("EXECUTION_OUTCOME_UNKNOWN")),
-        )
-        data["release"].update(state="BLOCKED", reason="EXECUTION_OUTCOME_UNKNOWN")
-    if case in ("complete", "invalidated"):
-        source["execution_status"] = "SUCCEEDED"
-        data.update(phase="COMPLETE", finished_at=c.present(NOW), completed_stages=rem01_stages())
-        data["release"] = dict(
-            state="AVAILABLE", reason="NO_FAILURE", verification=verification(True)
-        )
-        data.update(
-            result_path=c.present(c.BASE_PATH + APP_ID + "/result"),
-            evidence_path=c.present(c.BASE_PATH + APP_ID + "/evidence"),
-        )
-    if case == "invalidated":
-        data["release"].update(state="BLOCKED", reason="ARTIFACT_INTEGRITY_FAILED")
-        data["release"]["verification"].update(
-            state="INVALIDATED", failure=c.present(rem01_failure("ARTIFACT_INTEGRITY_FAILED"))
-        )
-        data.update(
-            result_path=c.unavailable(c.Reason.RESULT_NOT_RELEASED),
-            evidence_path=c.unavailable(c.Reason.RESULT_NOT_RELEASED),
-        )
-    if case.startswith("fixture_"):
-        source.update(execution_status="NOT_RUN", execution_provenance="FIXTURE_ONLY")
-        source["limitations"].append(c.FIXTURE_LIMITATION)
-    return source
-
-
-def test_REM01_P201_A_intent_cannot_contain_native_success_refs_or_progress():
-    value = rem01_status("intent")
-    value["payload"].update(
-        native_refs=refs(),
-        native_execution_status=c.present("SUCCEEDED"),
-        completed_stages=rem01_stages(),
-    )
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(value)
-
-
-def test_REM01_P201_B_fixture_cannot_embed_completed_actual_progress():
-    value = rem01_status("invalidated")
-    value.update(execution_status="NOT_RUN", execution_provenance="FIXTURE_ONLY")
-    value["limitations"].append(c.FIXTURE_LIMITATION)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(value)
-
-
-def test_REM01_P202_failed_cannot_omit_first_failure():
-    value = rem01_status("failed")
-    value["payload"]["first_failure"] = c.unavailable(c.Reason.NO_FAILURE)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(value)
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        "intent",
-        "starting",
-        "running",
-        "running_partial",
-        "verifying",
-        "failed",
-        "reconcile_pending",
-        "reconcile_running",
-        "blocked_policy",
-        "blocked_recovery",
-        "complete",
-        "invalidated",
-        "fixture_intent",
-        "fixture_withheld",
-    ],
-)
-def test_REM01_truthful_lifecycle_claims_accept(case):
-    source = rem01_status(case)
-    assert c.RunStatusResponse.from_wire(source).to_wire() == source
-
-
-@pytest.mark.parametrize("case", ["intent", "starting"])
-@pytest.mark.parametrize(
-    "field,value",
-    [
-        ("started_at", c.present(NOW)),
-        ("finished_at", c.present(NOW)),
-        ("native_execution_status", c.present("SUCCEEDED")),
-        ("completed_stages", rem01_stages(1)),
-        ("native_refs", refs()),
-    ],
-)
-def test_REM01_prelaunch_fabricated_native_state_refuses(case, field, value):
-    source = rem01_status(case)
-    source["payload"][field] = value
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-@pytest.mark.parametrize("case", ["intent", "starting", "blocked_policy", "fixture_withheld"])
-@pytest.mark.parametrize("field", ["native_attempt_id", *c.REF_FIELDS])
-def test_REM01_prelaunch_each_native_reference_refuses(case, field):
-    source = rem01_status(case)
-    source["payload"]["native_refs"][field] = refs()[field]
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-@pytest.mark.parametrize(
-    "case", ["running", "verifying", "failed", "complete", "invalidated", "blocked_recovery"]
-)
-def test_REM01_observed_launch_is_required(case):
-    for provenance in ("NOT_EXECUTED", "FIXTURE_ONLY"):
-        source = rem01_status(case)
-        source["execution_provenance"] = provenance
-        if provenance == "FIXTURE_ONLY":
-            source["execution_status"] = "NOT_RUN"
-            source["limitations"].append(c.FIXTURE_LIMITATION)
-        with pytest.raises(c.ContractError):
-            c.RunStatusResponse.from_wire(source)
-    source = rem01_status(case)
-    source["payload"]["started_at"] = c.unavailable(c.Reason.NOT_STARTED)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        "running",
-        "verifying",
-        "reconcile_pending",
-        "reconcile_running",
-        "failed",
-        "blocked_recovery",
-    ],
-)
-def test_REM01_noncomplete_cannot_release_even_with_structural_verification(case):
-    source = rem01_status(case)
-    source["payload"].update(
-        release=copy.deepcopy(rem01_status("complete")["payload"]["release"]),
-        result_path=c.present(c.BASE_PATH + APP_ID + "/result"),
-        evidence_path=c.present(c.BASE_PATH + APP_ID + "/evidence"),
-    )
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-@pytest.mark.parametrize("case", ["running", "verifying"])
-def test_REM01_unfinalized_active_phase_cannot_invent_finish(case):
-    source = rem01_status(case)
-    source["payload"]["finished_at"] = c.present(NOW)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-def test_REM01_early_native_success_does_not_promote_or_require_complete_polling_data():
-    for case in ("running", "verifying"):
-        source = rem01_status(case)
-        source["payload"].update(
-            native_refs=refs(False),
-            completed_stages=[],
-            native_execution_status=c.present("SUCCEEDED"),
-        )
-        assert c.RunStatusResponse.from_wire(source).to_wire()["execution_status"] == "RUNNING"
-
-
-def test_REM01_pending_reconciliation_may_retain_input_pins_but_not_native_execution_artifacts():
-    source = rem01_status("reconcile_pending")
-    for field in ("protocol_ref", "dataset_digest"):
-        source["payload"]["native_refs"][field] = refs()[field]
-    c.RunStatusResponse.from_wire(source)
-    for field in ("native_attempt_id", "experiment_ref", "result_ref", "evidence_ref"):
-        changed = copy.deepcopy(source)
-        changed["payload"]["native_refs"][field] = refs()[field]
-        with pytest.raises(c.ContractError):
-            c.RunStatusResponse.from_wire(changed)
-    source["execution_status"] = "RUNNING"
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-def test_REM01_launched_reconciliation_preserves_partial_unknown_native_state():
-    source = rem01_status("reconcile_running")
-    source["payload"].update(
-        native_refs=refs(False),
-        native_execution_status=c.unavailable(c.Reason.NOT_YET_AVAILABLE),
-        completed_stages=rem01_stages(2),
-    )
-    source["payload"]["native_refs"]["experiment_ref"] = refs()["experiment_ref"]
-    source["payload"]["first_failure"] = c.present(rem01_failure("SUPERVISOR_LOST"))
-    original = copy.deepcopy(source)
-    assert c.RunStatusResponse.from_wire(source).to_wire() == original
-    source["payload"]["finished_at"] = c.present(NOW)
-    c.RunStatusResponse.from_wire(source)
-    source["execution_status"] = "PENDING"
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-@pytest.mark.parametrize("reason", list(c.Reason))
-def test_REM01_any_unavailable_first_failure_refuses_for_failed(reason):
-    source = rem01_status("failed")
-    source["payload"]["first_failure"] = c.unavailable(reason)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-def test_REM01_present_no_failure_is_not_a_failure_and_terminal_finish_is_required():
-    source = rem01_status("failed")
-    source["payload"]["first_failure"] = c.present(rem01_failure("NO_FAILURE"))
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-    source = rem01_status("failed")
-    source["payload"]["finished_at"] = c.unavailable(c.Reason.NOT_YET_AVAILABLE)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-@pytest.mark.parametrize("case", ["reconcile_running", "blocked_recovery", "verifying"])
-def test_REM01_known_failure_cannot_be_disguised_as_no_failure(case):
-    source = rem01_status(case)
-    source["payload"]["native_execution_status"] = c.present("FAILED")
-    source["payload"]["first_failure"] = c.unavailable(c.Reason.NO_FAILURE)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-    source["payload"]["first_failure"] = c.present(rem01_failure())
-    c.RunStatusResponse.from_wire(source)
-
-
-def test_REM01_blocked_prelaunch_gate_vs_known_app_failure_and_unknown_orphan():
-    source = rem01_status("blocked_policy")
-    c.RunStatusResponse.from_wire(source)
-    source["payload"]["release"]["reason"] = "LAUNCH_INTERRUPTED"
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-    source["payload"]["first_failure"] = c.present(rem01_failure("LAUNCH_INTERRUPTED"))
-    c.RunStatusResponse.from_wire(source)
-    orphan = rem01_status("blocked_recovery")
-    orphan["payload"]["first_failure"] = c.unavailable(c.Reason.NO_FAILURE)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(orphan)
-
-
-@pytest.mark.parametrize("case", ["intent", "starting", "fixture_intent", "fixture_withheld"])
-def test_REM01_prelaunch_cannot_claim_artifact_verification(case):
-    source = rem01_status(case)
-    source["payload"]["release"]["verification"] = verification(True)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-@pytest.mark.parametrize("case", ["running", "verifying", "reconcile_running"])
-def test_REM01_passed_directory_claim_needs_complete_native_metadata(case):
-    source = rem01_status(case)
-    source["payload"].update(native_refs=refs(False), completed_stages=[])
-    source["payload"]["release"]["verification"] = verification(True)
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-def test_REM01_status_timestamps_are_chronological_without_conflating_native_cutoffs():
-    for field, value in (
-        ("started_at", "2026-11-19T23:59:59+00:00"),
-        ("finished_at", "2026-11-19T23:59:59+00:00"),
-        ("finished_at", "2026-11-21T00:00:00+00:00"),
-    ):
-        source = rem01_status("failed")
-        source["payload"][field] = c.present(value)
-        with pytest.raises(c.ContractError):
-            c.RunStatusResponse.from_wire(source)
-    source = rem01_status("intent")
-    source["payload"]["updated_at"] = "2026-11-19T23:59:59+00:00"
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-    source = rem01_status("reconcile_running")
-    source["payload"].update(
-        started_at=c.present("2026-11-20T00:00:00.1+00:00"), updated_at="2026-11-20T00:00:01+00:00"
-    )
-    c.RunStatusResponse.from_wire(source)
-
-
-def test_REM01_complete_retains_no_first_failure_after_release_invalidation():
-    source = rem01_status("invalidated")
-    result = c.RunStatusResponse.from_wire(source).to_wire()
-    assert result["execution_status"] == "SUCCEEDED"
-    assert result["payload"]["first_failure"] == c.unavailable(c.Reason.NO_FAILURE)
-    assert result["payload"]["release"]["verification"]["failure"]["state"] == "PRESENT"
-    source["payload"]["first_failure"] = c.present(rem01_failure("ARTIFACT_INTEGRITY_FAILED"))
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(source)
-
-
-def test_REM01_fixture_simulation_belongs_in_external_wrapper():
-    fixture = rem01_status("fixture_withheld")
-    wrapper = dict(scenario_execution_status="SUCCEEDED", wire=fixture)
-    assert c.RunStatusResponse.from_wire(wrapper["wire"]).to_wire()["execution_status"] == "NOT_RUN"
-    fixture["scenario_execution_status"] = "SUCCEEDED"
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(fixture)
-
-
-def test_REM01_continuity_preserves_first_failure_and_known_reconciliation_facts():
-    previous = rem01_status("running_partial")
-    previous["payload"]["first_failure"] = c.present(rem01_failure("SUPERVISOR_LOST"))
-    current = copy.deepcopy(previous)
-    current["payload"]["phase"] = "RECONCILING"
-    before = c.RunStatusResponse.from_wire(previous)
-    c.validate_status_continuity(before, c.RunStatusResponse.from_wire(current))
-    mutations = [
-        lambda v: v["payload"].update(
-            native_execution_status=c.unavailable(c.Reason.NOT_YET_AVAILABLE)
-        ),
-        lambda v: v["payload"].update(first_failure=c.unavailable(c.Reason.NO_FAILURE)),
-        lambda v: v["payload"].update(first_failure=c.present(rem01_failure("INTERNAL_ERROR"))),
-        lambda v: v["payload"]["native_refs"].update(
-            experiment_ref=c.unavailable(c.Reason.NOT_YET_AVAILABLE)
-        ),
-        lambda v: v["payload"].update(completed_stages=[]),
-    ]
-    for mutate in mutations:
-        changed = copy.deepcopy(current)
-        mutate(changed)
-        with pytest.raises(c.ContractError):
-            c.validate_status_continuity(before, c.RunStatusResponse.from_wire(changed))
-
-
-def test_REM01_continuity_preserves_historical_complete_and_its_times_and_refs():
-    before = c.RunStatusResponse.from_wire(rem01_status("complete"))
-    after = c.RunStatusResponse.from_wire(rem01_status("invalidated"))
-    c.validate_status_continuity(before, after)
-    changed = rem01_status("failed")
-    with pytest.raises(c.ContractError):
-        c.validate_status_continuity(before, c.RunStatusResponse.from_wire(changed))
-
-
-@pytest.mark.parametrize("code", ["CHILD_NONZERO_EXIT", "CHILD_TIMEOUT"])
-def test_REM01_unlaunched_block_cannot_claim_child_execution_failure(code):
-    value = rem01_status("blocked_policy")
-    value["payload"]["first_failure"] = c.present(rem01_failure(code))
-    with pytest.raises(c.ContractError):
-        c.RunStatusResponse.from_wire(value)
-
-
-@pytest.mark.parametrize(
-    "case,allowed",
-    [
-        ("intent", [("PENDING", "NOT_EXECUTED"), ("NOT_RUN", "FIXTURE_ONLY")]),
-        ("starting", [("PENDING", "NOT_EXECUTED"), ("NOT_RUN", "FIXTURE_ONLY")]),
-        ("running", [("RUNNING", "ACTUAL_F3_CLI")]),
-        ("verifying", [("RUNNING", "ACTUAL_F3_CLI")]),
-        ("reconcile_pending", [("PENDING", "NOT_EXECUTED")]),
-        ("reconcile_running", [("RUNNING", "ACTUAL_F3_CLI")]),
-        ("failed", [("FAILED", "ACTUAL_F3_CLI")]),
-        ("blocked_policy", [("BLOCKED", "NOT_EXECUTED"), ("NOT_RUN", "FIXTURE_ONLY")]),
-        ("blocked_recovery", [("BLOCKED", "ACTUAL_F3_CLI")]),
-        ("complete", [("SUCCEEDED", "ACTUAL_F3_CLI")]),
-        ("invalidated", [("SUCCEEDED", "ACTUAL_F3_CLI")]),
-    ],
-)
-@pytest.mark.parametrize("execution", list(c.Execution))
-@pytest.mark.parametrize("provenance", list(c.Provenance))
-def test_REM01_closed_phase_execution_provenance_product(case, allowed, execution, provenance):
-    value = rem01_status(case)
-    value.update(execution_status=execution.value, execution_provenance=provenance.value)
-    if provenance == c.Provenance.FIXTURE_ONLY:
-        value["limitations"].append(c.FIXTURE_LIMITATION)
-    if (execution.value, provenance.value) in allowed:
-        c.RunStatusResponse.from_wire(value)
-    else:
-        with pytest.raises(c.ContractError):
-            c.RunStatusResponse.from_wire(value)

@@ -1,13 +1,13 @@
 import pytest
 
-from pit_research_lab.mvp.f2.research_panel import load_panel
-from pit_research_lab.mvp.f3_l1.contracts import FOLDS, Protocol
-from pit_research_lab.mvp.f3_l1.experiment import fit, training_set
+from pit_research_lab.evaluation.walk_forward import fit, training_set
+from pit_research_lab.evaluation.walk_forward_contracts import FOLDS, Protocol
+from pit_research_lab.research.panel import load_synthetic_panel
 
 
 @pytest.fixture(scope="session")
 def panel():
-    return load_panel()
+    return load_synthetic_panel()
 
 
 @pytest.fixture(scope="session")

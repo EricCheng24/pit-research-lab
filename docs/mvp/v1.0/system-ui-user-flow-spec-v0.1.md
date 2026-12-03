@@ -1,5 +1,9 @@
 # Academic MVP — System UI & Research-First User Flow Specification v0.1
 
+> Historical design record. C03-A retired the standalone F6 backend, draft
+> resource issuance, and the IF03 candidate format. See the
+> [C03-A migration note](../../development/c03-a-retirement.md) for current entry points.
+
 - **Status:** PROPOSED / OWNER REVIEW REQUIRED / NOT IMPLEMENTATION AUTHORIZATION
 - **Date:** 2026-11-07
 - **Intent:** A cross-module product/UX anchor for F2–F6. M0 accepted contracts and safety gates remain authoritative.

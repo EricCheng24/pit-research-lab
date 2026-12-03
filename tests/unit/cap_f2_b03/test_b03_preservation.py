@@ -4,7 +4,6 @@ import ast
 import subprocess
 from hashlib import sha256
 from pathlib import Path
-from types import MappingProxyType
 
 import pytest
 
@@ -14,12 +13,6 @@ from pit_research_lab.domain.causal_slice import observe_causal_code
 ROOT = Path(__file__).resolve().parents[3]
 BASE = "1dbba5480517d94d5977284347fae6b8bbea3436"
 BASELINE = {
-    ".github/workflows/ci.yml": (
-        4817,
-        "506dc6de1ef7d935241b82e9a4638092ac20cfdaa5aa75accf30727e7b25dabb",
-    ),
-    "Makefile": (1239, "bb1da79acec7db3c185255e4c5264506a5ee038928446caf9943a28d20c6eb5d"),
-    "pyproject.toml": (936, "9b8d98b71f96c1b33663ae76fe8889439d74cf54181f3084333540cf83e1c819"),
     "src/pit_research_lab/__init__.py": (
         79,
         "8121e022e7de092b4c79651137a4ccd89cd450ba910d65bb507b15781a52a5ff",
@@ -164,10 +157,6 @@ BASELINE = {
         23817,
         "b8357c4323445363cab4cec1fb960ccc02cc883ffa774c9a096d54339cbce1cf",
     ),
-    "tests/unit/cap_f2_v1_a06_ic3_rs2/b01_preservation.py": (
-        5024,
-        "33f3439bfd931a85ae2944a233eda6a8a6bfa0fd8a1573e4cd8fd906d2b938ac",
-    ),
     "tests/unit/cap_f2_v1_a06_ic3_rs2/conftest.py": (
         318,
         "1bc869afe3823a0dd50aa5cd853af8b4d18d3e5e17a8a4a4bc8a2d7a855e0204",
@@ -176,10 +165,6 @@ BASELINE = {
         23831,
         "0967227c8884b27721db7168dfb945cc0992eb8678cbc5cca4af72d023d62d55",
     ),
-    "tests/unit/cap_f2_v1_a06_ic3_rs2/test_issuer_html_extraction.py": (
-        35915,
-        "f295d88169ca842a9d7bedceb98c10202419d0472c1146331c6681089dce631f",
-    ),
     "tests/unit/cap_f2_v1_a06_ic3_rs3f/conftest.py": (
         473,
         "3175765ac85b0883727a2bf89d4218bf7516dcc24cf97d6216b7190ce650c7c8",
@@ -187,10 +172,6 @@ BASELINE = {
     "tests/unit/cap_f2_v1_a06_ic3_rs3f/test_approved_real_sec.py": (
         10571,
         "609f7f8298d3076c38a60664c0d29859575a54ac745ee07b4a93dee44783ab4d",
-    ),
-    "tests/unit/cap_f2_v1_a06_ic3_rs3f/test_sec_real_closure.py": (
-        20120,
-        "b76885a84560e49c0d4ab384f99ceff768487f754c0657d5985abb111861b409",
     ),
     "tests/unit/cap_f2_wu00/data/inputs/base.json": (
         218289,
@@ -300,22 +281,7 @@ BASELINE = {
         21497,
         "5232d6205a514f7b54564f12b845300d70042383358f0b9e983eea9f2b702bcd",
     ),
-    "uv.lock": (51855, "6e209693269166357c042375f340b9428eb533c95259f93ca0f7f30ba9a4d7a3"),
 }
-
-# MVP-CI-QUALITY-TIMEOUT-02 authorizes only these current bytes. BASELINE stays frozen.
-APPROVED_CURRENT_PINS = MappingProxyType(
-    {
-        ".github/workflows/ci.yml": (
-            11107,
-            "d7e648c27134c48fa9f89e4638f7f7044e2f5230e125b4162790b779d3081eff",
-        ),
-        "tests/unit/cap_f2_v1_a06_ic3_rs2/b01_preservation.py": (
-            5025,
-            "6d9e61ef3ee55e604828956826e7ebcc8e9a60e74ed49c38848e518ecc5cf2ee",
-        ),
-    }
-)
 
 
 def verify_bytes(path, expected):
@@ -335,7 +301,7 @@ def historical(root, ref, path):
 
 def verify_baseline_path(root, path):
     expected = BASELINE[path]
-    verify_bytes(root / path, APPROVED_CURRENT_PINS.get(path, expected))
+    verify_bytes(root / path, expected)
     body = historical(root, BASE, path)
     assert (len(body), sha256(body).hexdigest()) == expected, "HISTORICAL_BASELINE_PIN_MISMATCH"
 
@@ -349,46 +315,9 @@ def test_literal_original_baseline_and_frozen_objects():
         assert (len(body), sha256(body).hexdigest()) == BASELINE[path]
 
 
-def test_exact_approved_current_exceptions_are_immutable():
-    assert BASE == "1dbba5480517d94d5977284347fae6b8bbea3436"
-    assert set(APPROVED_CURRENT_PINS) == {
-        ".github/workflows/ci.yml",
-        "tests/unit/cap_f2_v1_a06_ic3_rs2/b01_preservation.py",
-    }
-    for path, expected in APPROVED_CURRENT_PINS.items():
-        assert expected != BASELINE[path]
-        verify_baseline_path(ROOT, path)
-    with pytest.raises(TypeError):
-        APPROVED_CURRENT_PINS["unapproved.py"] = (0, "0" * 64)
-
-
-@pytest.mark.parametrize("path", tuple(APPROVED_CURRENT_PINS))
-@pytest.mark.parametrize("mutation", ("same_size", "different_size"))
-def test_approved_current_mutation_fails_closed(path, mutation, tmp_path):
-    body = (ROOT / path).read_bytes()
-    changed = bytes([body[0] ^ 1]) + body[1:] if mutation == "same_size" else body + b"\n"
-    target = tmp_path / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(changed)
-    with pytest.raises(AssertionError, match="BASELINE_PIN_MISMATCH"):
-        verify_baseline_path(tmp_path, path)
-
-
-@pytest.mark.parametrize("path", tuple(APPROVED_CURRENT_PINS))
-@pytest.mark.parametrize("field", ("size", "digest"))
-def test_incorrect_approved_current_pin_fails_closed(path, field, monkeypatch):
-    size, digest = APPROVED_CURRENT_PINS[path]
-    incorrect = (size + 1, digest) if field == "size" else (size, "0" * 64)
-    monkeypatch.setitem(
-        globals(),
-        "APPROVED_CURRENT_PINS",
-        MappingProxyType({**APPROVED_CURRENT_PINS, path: incorrect}),
-    )
-    with pytest.raises(AssertionError, match="BASELINE_PIN_MISMATCH"):
-        verify_baseline_path(ROOT, path)
-
-
-@pytest.mark.parametrize("path", (*APPROVED_CURRENT_PINS, "Makefile"))
+@pytest.mark.parametrize(
+    "path", ("src/pit_research_lab/domain/derivation.py", "src/pit_research_lab/domain/ratio.py")
+)
 @pytest.mark.parametrize("mutation", ("same_size", "different_size", "missing"))
 def test_historical_object_tamper_or_absence_fails_closed(path, mutation, monkeypatch):
     original = historical(ROOT, BASE, path)
@@ -407,29 +336,22 @@ def test_historical_object_tamper_or_absence_fails_closed(path, mutation, monkey
         verify_baseline_path(ROOT, path)
 
 
-@pytest.mark.parametrize("path", (*APPROVED_CURRENT_PINS, "Makefile"))
+@pytest.mark.parametrize(
+    "path", ("src/pit_research_lab/domain/derivation.py", "src/pit_research_lab/domain/ratio.py")
+)
 def test_missing_baseline_ref_fails_closed(path, monkeypatch):
     monkeypatch.setitem(globals(), "BASE", "0" * 40)
     with pytest.raises(AssertionError, match="FROZEN_HISTORY_UNAVAILABLE"):
         verify_baseline_path(ROOT, path)
 
 
-@pytest.mark.parametrize("path", tuple(p for p in BASELINE if p not in APPROVED_CURRENT_PINS))
+@pytest.mark.parametrize("path", tuple(BASELINE))
 def test_unrelated_baseline_current_mutation_fails_closed(path, tmp_path):
     target = tmp_path / path
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes((ROOT / path).read_bytes() + b"\n")
     with pytest.raises(AssertionError, match="BASELINE_PIN_MISMATCH"):
         verify_baseline_path(tmp_path, path)
-    assert path not in APPROVED_CURRENT_PINS
-
-
-def test_new_unrelated_current_file_is_never_implicitly_approved(tmp_path):
-    path = "unapproved.py"
-    (tmp_path / path).write_bytes((ROOT / ".github/workflows/ci.yml").read_bytes())
-    with pytest.raises(KeyError, match="unapproved.py"):
-        verify_baseline_path(tmp_path, path)
-    assert path not in APPROVED_CURRENT_PINS and path not in BASELINE
 
 
 def test_baseline_tamper_and_missing_history_are_failures(tmp_path):
