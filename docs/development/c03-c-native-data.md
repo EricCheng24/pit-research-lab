@@ -17,9 +17,11 @@ On Ubuntu these tools may be in the installed version directory under
 `/usr/lib/postgresql`. Choose an unused port and a fresh temporary directory.
 Keep the admin and writer passwords in the private passfile, using PostgreSQL
 passfile escaping for backslashes and colons. These values are local examples
-intended only for this disposable cluster.
+intended only for this disposable cluster. Run the blocks in the same shell.
+Stop if startup or a data-directory check fails.
 
 ```bash
+set -eu
 umask 077
 scratch=$(mktemp -d)
 port=55439
@@ -28,12 +30,16 @@ initdb -D "$scratch/cluster" -U pitadmin --auth-host=scram-sha-256 \
   --auth-local=trust --pwfile="$scratch/admin-password"
 pg_ctl -D "$scratch/cluster" -l "$scratch/cluster.log" \
   -o "-p $port -h 127.0.0.1 -k $scratch" -w start
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGPASSWORD
 export PGPASSFILE="$scratch/pgpass"
 printf '127.0.0.1:%s:*:pitadmin:synthetic-admin-example\n' "$port" > "$PGPASSFILE"
 printf '127.0.0.1:%s:*:pitlab_writer:synthetic-writer-example\n' "$port" >> "$PGPASSFILE"
-admin="host=127.0.0.1 port=$port user=pitadmin dbname=pitlab_demo"
-writer="host=127.0.0.1 port=$port user=pitlab_writer dbname=pitlab_demo"
-psql -X "host=127.0.0.1 port=$port user=pitadmin dbname=postgres" -v ON_ERROR_STOP=1 <<'SQL'
+endpoint="host=127.0.0.1 hostaddr=127.0.0.1 port=$port"
+control="$endpoint user=pitadmin dbname=postgres"
+admin="$endpoint user=pitadmin dbname=pitlab_demo"
+writer="$endpoint user=pitlab_writer dbname=pitlab_demo"
+test "$(psql -X "$control" -At -v ON_ERROR_STOP=1 -c 'SHOW data_directory')" = "$scratch/cluster"
+psql -X "$control" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE DATABASE pitlab_demo;
 CREATE DATABASE pitlab_demo_restore;
 COMMENT ON DATABASE pitlab_demo IS 'PIT Research Lab native data';
@@ -63,6 +69,7 @@ The ordinary writer has INSERT and SELECT, with no UPDATE/DELETE privileges.
 base=tests/fixtures/twse
 uv run --locked pitlab data parse OD-01 "$base/od01-issuer.csv"
 uv run --locked pitlab data parse OD-02 "$base/od02-revenue.csv"
+test "$(psql -X "$control" -At -v ON_ERROR_STOP=1 -c 'SHOW data_directory')" = "$scratch/cluster"
 export PITLAB_DSN="$writer"
 uv run --locked pitlab data import OD-01 "$base/od01-issuer.csv" \
   --database pitlab_demo --role pitlab_writer --server-port "$port" \
@@ -130,7 +137,8 @@ as claims with source evidence, with no as-of default or agent admission.
 ## Backup, restore and physical tests
 
 ```bash
-dest="host=127.0.0.1 port=$port user=pitadmin dbname=pitlab_demo_restore"
+test "$(psql -X "$control" -At -v ON_ERROR_STOP=1 -c 'SHOW data_directory')" = "$scratch/cluster"
+dest="$endpoint user=pitadmin dbname=pitlab_demo_restore"
 pg_dump --format=custom --file="$scratch/synthetic.dump" --dbname="$admin"
 pg_restore --single-transaction --exit-on-error --no-owner --no-acl \
   --dbname="$dest" "$scratch/synthetic.dump"
@@ -146,7 +154,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA pitlab TO pitlab_writer;
 GRANT INSERT ON pitlab.source_artifact, pitlab.source_snapshot,
     pitlab.reported_version, pitlab.source_row TO pitlab_writer;
 SQL
-PITLAB_DSN="host=127.0.0.1 port=$port user=pitlab_writer dbname=pitlab_demo_restore" \
+PITLAB_DSN="$endpoint user=pitlab_writer dbname=pitlab_demo_restore" \
   uv run --locked pitlab data import OD-02 "$base/od02-revenue.csv" \
     --database pitlab_demo_restore --role pitlab_writer --server-port "$port" \
     --scope SYNTHETIC --source od02-revenue.csv --occurrence 701078ae-3cb0-46f6-a01d-67e329e32e71
@@ -162,7 +170,8 @@ pair or fresh cluster per run.
 
 ```bash
 PITLAB_TEST_DSN="host=127.0.0.1 port=$port user=pitadmin dbname=pitlab_test_demo"
-psql -X "host=127.0.0.1 port=$port user=pitadmin dbname=postgres" -v ON_ERROR_STOP=1 <<'SQL'
+test "$(psql -X "$control" -At -v ON_ERROR_STOP=1 -c 'SHOW data_directory')" = "$scratch/cluster"
+psql -X "$control" -v ON_ERROR_STOP=1 <<'SQL'
 CREATE DATABASE pitlab_test_demo;
 CREATE DATABASE pitlab_test_demo_restore;
 COMMENT ON DATABASE pitlab_test_demo IS 'PIT Research Lab disposable test';
