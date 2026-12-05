@@ -10,26 +10,37 @@ from uuid import UUID
 
 import psycopg
 
+from .disclosure import DATASET, DisclosureSnapshot, parse_disclosure
 from .postgres import (
     DISPOSABLE_DATABASE,
     RESEARCH_DATABASE,
     DataError,
+    ImportResult,
     Occurrence,
     Target,
     import_snapshot,
     migrate,
     reconcile_snapshot,
+    schema_revision,
+)
+from .postgres_disclosure import (
+    DisclosureOccurrence,
+    DisclosureResult,
+    import_disclosure,
+    reconcile_disclosure,
 )
 from .twse import LIMIT, SnapshotError, parse_snapshot
 
 
 def configure(parser: argparse.ArgumentParser) -> None:
     actions = parser.add_subparsers(dest="data_action", required=True)
-    for name in ("parse", "migrate", "import", "reconcile"):
+    for name in ("parse", "migrate", "schema-version", "import", "reconcile"):
         command = actions.add_parser(name)
-        if name != "migrate":
-            command.add_argument("profile", choices=("OD-01", "OD-02"))
+        if name in {"parse", "import", "reconcile"}:
+            command.add_argument("profile", choices=("OD-01", "OD-02", DATASET))
             command.add_argument("csv", type=Path)
+        if name == "migrate":
+            command.add_argument("--revision", choices=(1, 2), type=int)
         if name != "parse":
             command.add_argument("--database", required=True)
             command.add_argument("--role", required=True)
@@ -41,17 +52,35 @@ def configure(parser: argparse.ArgumentParser) -> None:
             command.add_argument("--source", required=True)
             command.add_argument("--observed-at", type=datetime.fromisoformat)
             command.add_argument("--observation-ref")
+            command.add_argument("--rights-ref", help="reference to TWSE-18415 license evidence")
+            command.add_argument(
+                "--acquisition-verified",
+                action="store_true",
+                help="attest that the referenced TWSE-18415 acquisition was complete",
+            )
 
 
 def run(args: argparse.Namespace) -> None:
     action = args.data_action
-    if action != "migrate":
+    if action in {"migrate", "schema-version"}:
+        snapshot = None
+    else:
         with args.csv.open("rb") as source:
-            snapshot = parse_snapshot(args.profile, source.read(LIMIT + 1))
+            raw = source.read(LIMIT + 1)
+        snapshot = (
+            parse_disclosure(raw) if args.profile == DATASET else parse_snapshot(args.profile, raw)
+        )
     if action == "parse":
+        assert snapshot is not None
         print(
             json.dumps(
-                {"profile": snapshot.profile, "sha256": snapshot.digest, "rows": len(snapshot.rows)}
+                {
+                    "profile": DATASET
+                    if isinstance(snapshot, DisclosureSnapshot)
+                    else snapshot.profile,
+                    "sha256": snapshot.digest,
+                    "rows": len(snapshot.rows),
+                }
             )
         )
         return
@@ -66,17 +95,35 @@ def run(args: argparse.Namespace) -> None:
     )
     with psycopg.connect(dsn, connect_timeout=5) as connection:
         if action == "migrate":
-            print(migrate(connection, target))
+            print(migrate(connection, target, revision=args.revision))
             return
-        occurrence = Occurrence(
+        if action == "schema-version":
+            print(schema_revision(connection, target))
+            return
+        assert snapshot is not None
+        provenance = (
             args.occurrence,
             args.scope,
             args.source,
             args.observed_at,
             args.observation_ref,
         )
-        operation = reconcile_snapshot if action == "reconcile" else import_snapshot
-        result = operation(connection, target, snapshot, occurrence)
+        result: DisclosureResult | ImportResult | None
+        if isinstance(snapshot, DisclosureSnapshot):
+            disclosure = DisclosureOccurrence(
+                *provenance,
+                acquisition_verified=args.acquisition_verified,
+                rights_ref=args.rights_ref,
+            )
+            disclosure_operation = (
+                reconcile_disclosure if action == "reconcile" else import_disclosure
+            )
+            result = disclosure_operation(connection, target, snapshot, disclosure)
+        else:
+            if args.rights_ref is not None or args.acquisition_verified:
+                raise DataError("DISCLOSURE_OPTIONS_REQUIRE_TWSE_18415")
+            operation = reconcile_snapshot if action == "reconcile" else import_snapshot
+            result = operation(connection, target, snapshot, Occurrence(*provenance))
         print(json.dumps({"status": "ABSENT"} if result is None else asdict(result), default=str))
 
 
