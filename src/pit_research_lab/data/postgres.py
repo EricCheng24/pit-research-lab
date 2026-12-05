@@ -21,6 +21,7 @@ DISPOSABLE_DATABASE = "PIT Research Lab disposable test"
 Version = tuple[Any, ...]
 Row = tuple[Any, ...]
 DB = Cursor[tuple[Any, ...]]
+SchemaRevision = Literal[1, 2]
 
 
 class DataError(ValueError):
@@ -99,16 +100,42 @@ def _schema_present(db: DB) -> bool:
     return db.fetchone() != (None,)
 
 
-def _require_schema(db: DB) -> None:
+def _require_schema(db: DB) -> SchemaRevision:
     db.execute(
-        """SELECT to_regclass('pitlab.schema_version'), to_regclass('pitlab.source_artifact'),
-                  to_regclass('pitlab.source_snapshot'), to_regclass('pitlab.reported_version'),
-                  to_regclass('pitlab.source_row')"""
+        """SELECT relname, relkind FROM pg_class
+           WHERE relnamespace = to_regnamespace('pitlab')
+             AND relname IN ('schema_version', 'source_artifact', 'source_snapshot',
+                             'reported_version', 'source_row',
+                             'disclosure_observation', 'disclosure_row')"""
     )
-    row = db.fetchone()
-    _require(row is not None and all(value is not None for value in row), "INCOMPATIBLE_SCHEMA")
-    db.execute("SELECT version FROM pitlab.schema_version")
-    _require(db.fetchall() == [(1,)], "INCOMPATIBLE_SCHEMA")
+    tables: dict[str, str] = dict(db.fetchall())
+    base = {
+        "schema_version",
+        "source_artifact",
+        "source_snapshot",
+        "reported_version",
+        "source_row",
+    }
+    extended = base | {"disclosure_observation", "disclosure_row"}
+    _require(
+        set(tables) in (base, extended) and all(kind == "r" for kind in tables.values()),
+        "INCOMPATIBLE_SCHEMA",
+    )
+    db.execute(
+        """SELECT EXISTS (
+               SELECT 1 FROM pg_attribute
+               WHERE attrelid = 'pitlab.schema_version'::regclass AND attname = 'version'
+                 AND atttypid = 'integer'::regtype AND NOT attisdropped
+           )"""
+    )
+    _require(db.fetchone() == (True,), "INCOMPATIBLE_SCHEMA")
+    db.execute("SELECT version FROM pitlab.schema_version LIMIT 2")
+    revisions = db.fetchall()
+    if revisions == [(1,)] and set(tables) == base:
+        return 1
+    if revisions == [(2,)] and set(tables) == extended:
+        return 2
+    raise DataError("INCOMPATIBLE_SCHEMA")
 
 
 def _require_fresh(db: DB) -> None:
@@ -129,18 +156,34 @@ def _require_fresh(db: DB) -> None:
     _require(db.fetchone() == (False,), "INCOMPATIBLE_NONEMPTY_DATABASE")
 
 
-def migrate(connection: Connection[Any], target: Target) -> Literal["APPLIED", "ALREADY_APPLIED"]:
-    """Apply the first native revision to a fresh, explicitly identified database."""
+def schema_revision(connection: Connection[Any], target: Target) -> SchemaRevision:
+    """Identify the supported native schema on an explicit target without changing it."""
     with _transaction(connection, target) as db:
+        return _require_schema(db)
+
+
+def migrate(
+    connection: Connection[Any], target: Target, *, revision: SchemaRevision | None = None
+) -> Literal["APPLIED", "ALREADY_APPLIED"]:
+    """Initialize Native v1 by default. Require an explicit request to apply revision 2."""
+    _require(revision in (None, 1, 2), "UNSUPPORTED_SCHEMA_REVISION")
+    with _transaction(connection, target) as db:
+        db.execute("SELECT pg_advisory_xact_lock(18415, 1)")
         if _schema_present(db):
-            _require_schema(db)
-            return "ALREADY_APPLIED"
-        _require_fresh(db)
-        db.execute(files(__package__).joinpath("native_v1.sql").read_text(encoding="utf-8"))
+            actual = _require_schema(db)
+            if revision is None or actual == revision:
+                return "ALREADY_APPLIED"
+            _require(actual < revision, "SCHEMA_DOWNGRADE_UNSUPPORTED")
+        else:
+            _require_fresh(db)
+            db.execute(files(__package__).joinpath("native_v1.sql").read_text(encoding="utf-8"))
+        if revision == 2:
+            db.execute(files(__package__).joinpath("native_v2.sql").read_text(encoding="utf-8"))
+        _require(_require_schema(db) == (revision or 1), "INCOMPATIBLE_SCHEMA")
         return "APPLIED"
 
 
-def _metadata(snapshot: Snapshot, occurrence: Occurrence) -> Row:
+def _occurrence_provenance(occurrence: Occurrence) -> tuple[datetime | None, str | None]:
     _require(type(occurrence.occurrence_id) is UUID, "OCCURRENCE_UUID_REQUIRED")
     _require(occurrence.source_scope in ("SYNTHETIC", "TWSE_REPORTED"), "UNKNOWN_SOURCE_SCOPE")
     _require(0 < len(occurrence.source_locator) <= 2048, "INVALID_SOURCE_LOCATOR")
@@ -154,15 +197,27 @@ def _metadata(snapshot: Snapshot, occurrence: Occurrence) -> Row:
         ),
         "OBSERVATION_REQUIRES_AWARE_TIME_AND_REFERENCE",
     )
+    return observed.astimezone(UTC) if observed is not None else None, ref
+
+
+def _metadata(snapshot: Snapshot, occurrence: Occurrence) -> Row:
+    observed, ref = _occurrence_provenance(occurrence)
     return (
         snapshot.digest,
         snapshot.profile,
         occurrence.source_scope,
         PARSER_VERSION,
         occurrence.source_locator,
-        observed.astimezone(UTC) if observed is not None else None,
+        observed,
         ref,
         len(snapshot.rows),
+    )
+
+
+def _store_artifact(db: DB, digest: str, raw: bytes) -> None:
+    db.execute(
+        "INSERT INTO pitlab.source_artifact (digest, raw) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+        (digest, raw),
     )
 
 
@@ -275,10 +330,7 @@ def import_snapshot(
     versions = [_version(snapshot, occurrence.source_scope, row) for row in snapshot.rows]
     with _transaction(connection, target) as db:
         _require_schema(db)
-        db.execute(
-            "INSERT INTO pitlab.source_artifact (digest, raw) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-            (snapshot.digest, snapshot.raw),
-        )
+        _store_artifact(db, snapshot.digest, snapshot.raw)
         db.execute(
             """INSERT INTO pitlab.source_snapshot (
                    occurrence_id, digest, profile, source_scope, parser_version, source_locator,
